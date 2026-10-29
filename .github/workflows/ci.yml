@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Download openWakeWord models for the wake word tests
+        run: |
+          printf 'voice:\n  wakeWord:\n    models: [alexa]\n    modelDir: ./models\n' > /tmp/casa-ci.yaml
+          npx tsx src/cli.ts -c /tmp/casa-ci.yaml download-models
+        env:
+          CASA_LOG_LEVEL: warn
+      - run: npm test
+        env:
+          OWW_MODEL_DIR: /tmp/models
+      - run: npm run build

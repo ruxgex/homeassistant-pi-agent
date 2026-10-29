@@ -1,0 +1,30 @@
+/** Glob matching with `*` (any run of characters) and `?` (one character). Case-insensitive. */
+export function globToRegExp(glob: string): RegExp {
+	const escaped = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+	return new RegExp(`^${escaped}$`, "i");
+}
+
+export function matchesAny(name: string, patterns: readonly string[]): boolean {
+	return patterns.some((p) => globToRegExp(p).test(name));
+}
+
+export interface ToolPolicy {
+	allow: readonly string[];
+	deny: readonly string[];
+	confirm: readonly string[];
+}
+
+export type ToolDecision = "deny" | "allow" | "confirm";
+
+/** `deny` wins over `allow`; a tool that is allowed and matches `confirm` needs user approval. */
+export function decideTool(toolName: string, policy: ToolPolicy): ToolDecision {
+	if (matchesAny(toolName, policy.deny)) return "deny";
+	if (!matchesAny(toolName, policy.allow)) return "deny";
+	return matchesAny(toolName, policy.confirm) ? "confirm" : "allow";
+}
+
+/** LLM providers restrict tool names to `^[a-zA-Z0-9_-]{1,64}$`. */
+export function sanitizeToolName(name: string): string {
+	const clean = name.replace(/[^a-zA-Z0-9_-]/g, "_");
+	return clean.length > 64 ? clean.slice(0, 64) : clean;
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+config.yaml
+.env
+models/*.onnx
+models/*.tflite
+*.log

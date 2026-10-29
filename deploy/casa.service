@@ -1,0 +1,19 @@
+# systemd unit for a Raspberry Pi / Linux box: copy to /etc/systemd/system/casa.service,
+# adjust User and paths, then: sudo systemctl enable --now casa
+[Unit]
+Description=Casa Home Assistant voice agent
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=audio
+WorkingDirectory=/home/pi/homeassistant-pi-agent
+ExecStart=/usr/bin/node dist/cli.js voice
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,44 @@
+{
+  "name": "homeassistant-pi-agent",
+  "version": "0.1.0",
+  "description": "Voice-enabled Home Assistant AI agent built on the pi agent harness, with openWakeWord, multi-model support and MCP tools.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "casa": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "config.example.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest --run",
+    "models:download": "tsx src/cli.ts download-models"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@mariozechner/pi-agent-core": "^0.73.1",
+    "@mariozechner/pi-ai": "^0.73.1",
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "typebox": "^1.4.3",
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.22.0"
+  }
+}

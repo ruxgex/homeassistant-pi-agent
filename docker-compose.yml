@@ -1,0 +1,42 @@
+# Voice assistant + local speech services. Put config.yaml (and .env) in ./config.
+# The agent needs the host's sound card: adjust /dev/snd and the audio group if needed.
+services:
+  casa:
+    build: .
+    restart: unless-stopped
+    command: ["voice"]
+    env_file: ./config/.env
+    volumes:
+      - ./config:/config
+    devices:
+      - /dev/snd:/dev/snd
+    group_add:
+      - audio
+    network_mode: host # reach Home Assistant and the Wyoming services on localhost
+    depends_on: [whisper, piper]
+
+  # Speech-to-text (voice.stt: { provider: wyoming, port: 10300 })
+  whisper:
+    image: rhasspy/wyoming-whisper
+    restart: unless-stopped
+    command: ["--model", "base-int8", "--language", "en"]
+    volumes:
+      - ./data/whisper:/data
+    ports: ["10300:10300"]
+
+  # Text-to-speech (voice.tts: { provider: wyoming, port: 10200 })
+  piper:
+    image: rhasspy/wyoming-piper
+    restart: unless-stopped
+    command: ["--voice", "en_US-lessac-medium"]
+    volumes:
+      - ./data/piper:/data
+    ports: ["10200:10200"]
+
+  # Optional: openWakeWord as a Wyoming service (voice.wakeWord.engine: wyoming, port 10400).
+  # The built-in engine already runs openWakeWord inside the agent, so this is not required.
+  # openwakeword:
+  #   image: rhasspy/wyoming-openwakeword
+  #   command: ["--custom-model-dir", "/custom"]
+  #   volumes: ["./config/models:/custom"]
+  #   ports: ["10400:10400"]

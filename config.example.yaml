@@ -1,0 +1,128 @@
+# Casa — Home Assistant voice agent. Copy to config.yaml and adjust.
+# Strings may reference environment variables: ${VAR} (required) or ${VAR:-default} (optional).
+# A .env file next to this config (or in the working directory) is loaded automatically.
+
+# Language for replies, speech recognition and speech synthesis (BCP-47, e.g. en, it, de-DE).
+language: en
+
+# ── Home Assistant ──────────────────────────────────────────────────────────
+# Enable the "Model Context Protocol Server" integration in Home Assistant
+# (Settings → Devices & services → Add integration → Model Context Protocol Server),
+# expose the entities you want under Settings → Voice assistants → Expose,
+# and create a long-lived access token in your HA profile (Security tab).
+homeassistant:
+  url: http://homeassistant.local:8123
+  token: ${HA_TOKEN}
+  # The HA MCP server is registered automatically (mcp: false to disable).
+  # Tool policy for Home Assistant's tools (globs over tool names):
+  allow: ["*"]
+  deny: [] # e.g. [HassBroadcast]
+  confirm: [] # ask before running, e.g. [HassTurnOn, HassTurnOff] or ["*Lock*"]
+
+# ── Agent / models ──────────────────────────────────────────────────────────
+agent:
+  name: Casa
+  # Any pi-ai provider: anthropic, openai, google, groq, mistral, xai, openrouter, deepseek, cerebras,
+  # amazon-bedrock, ... (`casa models` lists them). API keys come from the usual env vars
+  # (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, ...) or `apiKey:` here.
+  model:
+    provider: anthropic
+    id: claude-haiku-4-5
+  # Tried in order when the primary model errors (outage, rate limit, ...).
+  fallbackModels:
+    # - provider: openai
+    #   id: gpt-5.4-mini
+    # Local models work too (OpenAI-compatible APIs):
+    # - provider: ollama          # also: lmstudio, vllm, llamacpp, litellm
+    #   id: qwen3:8b
+    #   baseUrl: http://localhost:11434/v1
+  thinking: off # off | minimal | low | medium | high (reasoning models only)
+  # Extra instructions appended to the built-in system prompt:
+  # instructions: |
+  #   Use Celsius. The kids' rooms are "Luca's room" and "Sofia's room".
+  maxToolCalls: 16 # hard cap per request
+  maxHistoryTurns: 10 # user turns kept in context
+  conversationTimeoutSec: 300 # forget the conversation after 5 idle minutes
+  requestTimeoutSec: 90
+
+# ── Extra MCP servers ───────────────────────────────────────────────────────
+# Add any MCP server to give the agent more abilities. Each one has its own
+# allow / deny / confirm policy, so you decide exactly what the agent may do.
+# With more than one server, tool names are prefixed with "<server>_".
+mcpServers: {}
+  # Streamable HTTP / SSE:
+  # music:
+  #   url: http://localhost:8000/mcp
+  #   transport: auto            # auto (http, then sse) | http | sse
+  #   headers: { Authorization: "Bearer ${MUSIC_TOKEN}" }
+  # stdio:
+  # calendar:
+  #   command: npx
+  #   args: ["-y", "some-calendar-mcp"]
+  #   env: { CALENDAR_ID: "family" }
+  #   allow: ["list_*", "get_*"]
+  #   deny: ["delete_*"]
+  #   confirm: ["create_event"]
+
+# ── Voice ───────────────────────────────────────────────────────────────────
+voice:
+  wakeWord:
+    engine: openwakeword # built-in openWakeWord (ONNX) | wyoming
+    # Stock models: hey_jarvis, alexa, hey_mycroft, hey_rhasspy (downloaded automatically).
+    # For "hey casa", train a custom model (see README) and list its path:
+    models: [hey_jarvis] # e.g. [./models/hey_casa.onnx]
+    modelDir: ./models
+    threshold: 0.5
+    patience: 1 # consecutive 80 ms frames above threshold
+    cooldownSec: 2
+    # engine: wyoming streams audio to an openWakeWord Wyoming service instead:
+    # wyoming: { host: 127.0.0.1, port: 10400, names: [ok_nabu] }
+
+  audio:
+    # Defaults: arecord (Linux) or sox (macOS) for input; aplay / afplay / ffplay for output.
+    # device: plughw:CARD=Device,DEV=0   # input device for arecord / sox
+    # inputCommand: ["arecord", "-q", "-t", "raw", "-f", "S16_LE", "-r", "16000", "-c", "1", "-"]
+    # outputCommand: ["aplay", "-q", "{file}"]
+    chime: true
+
+  listen:
+    maxSeconds: 12
+    startTimeoutSec: 5
+    silenceSec: 0.9 # trailing silence that ends a command
+    energyRatio: 3
+    minEnergy: 300
+
+  # Speech-to-text: openai (any OpenAI-compatible server), wyoming, or homeassistant.
+  stt:
+    provider: wyoming # e.g. rhasspy/wyoming-faster-whisper (see docker-compose.yml)
+    host: 127.0.0.1
+    port: 10300
+  # stt:
+  #   provider: openai
+  #   baseUrl: https://api.openai.com/v1   # or https://api.groq.com/openai/v1, http://localhost:8000/v1 (speaches)
+  #   apiKey: ${OPENAI_API_KEY}
+  #   model: whisper-1                     # gpt-4o-mini-transcribe, whisper-large-v3-turbo (Groq), ...
+  # stt:
+  #   provider: homeassistant              # reuse STT configured in HA
+  #   entity: stt.faster_whisper           # or stt.home_assistant_cloud
+
+  # Text-to-speech: openai, wyoming, homeassistant, command or none.
+  tts:
+    provider: wyoming # e.g. rhasspy/wyoming-piper
+    host: 127.0.0.1
+    port: 10200
+    # voice: it_IT-paola-medium
+  # tts:
+  #   provider: homeassistant
+  #   entity: tts.piper
+  # tts:
+  #   provider: openai
+  #   apiKey: ${OPENAI_API_KEY}
+  #   model: gpt-4o-mini-tts
+  #   voice: alloy
+  # tts:
+  #   provider: command
+  #   command: ["espeak-ng", "-v", "{language}", "{text}"]
+
+  followUp: true # reopen the mic without the wake word when the agent asks a question
+  bargeIn: true # say the wake word to interrupt a reply
