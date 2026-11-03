@@ -1,5 +1,7 @@
 # systemd unit for a Raspberry Pi / Linux box: copy to /etc/systemd/system/casa.service,
 # adjust User and paths, then: sudo systemctl enable --now casa
+# Claude Code must be installed and logged in for that user (run `claude` once as that user),
+# or set CLAUDE_CODE_OAUTH_TOKEN in the .env file next to config.yaml.
 [Unit]
 Description=Casa Home Assistant voice agent
 After=network-online.target sound.target
@@ -14,6 +16,8 @@ ExecStart=/usr/bin/node dist/cli.js voice
 Restart=on-failure
 RestartSec=5
 Environment=NODE_ENV=production
+# The directory that holds the `claude` binary, if it is not in /usr/bin or /usr/local/bin:
+# Environment=PATH=/home/pi/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 [Install]
 WantedBy=multi-user.target

@@ -1,5 +1,6 @@
+export * from "./agent/approval-server.js";
+export * from "./agent/claude-cli.js";
 export * from "./agent/home-agent.js";
-export * from "./agent/model.js";
 export * from "./agent/prompt.js";
 export * from "./config/load.js";
 export * from "./config/schema.js";

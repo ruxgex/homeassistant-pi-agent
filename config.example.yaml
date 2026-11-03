@@ -19,36 +19,30 @@ homeassistant:
   deny: [] # e.g. [HassBroadcast]
   confirm: [] # ask before running, e.g. [HassTurnOn, HassTurnOff] or ["*Lock*"]
 
-# ── Agent / models ──────────────────────────────────────────────────────────
+# ── Agent (Claude Code) ─────────────────────────────────────────────────────
+# Every request runs `claude -p` (Claude Code in headless mode), so it uses the account
+# Claude Code is logged in with, e.g. your Claude Pro/Max plan. Log in once by running
+# `claude` as the user Casa runs as, or set CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`)
+# or ANTHROPIC_API_KEY in .env.
 agent:
   name: Casa
-  # Any pi-ai provider: anthropic, openai, google, groq, mistral, xai, openrouter, deepseek, cerebras,
-  # amazon-bedrock, ... (`casa models` lists them). API keys come from the usual env vars
-  # (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, ...) or `apiKey:` here.
-  model:
-    provider: anthropic
-    id: claude-haiku-4-5
-  # Tried in order when the primary model errors (outage, rate limit, ...).
-  fallbackModels:
-    # - provider: openai
-    #   id: gpt-5.4-mini
-    # Local models work too (OpenAI-compatible APIs):
-    # - provider: ollama          # also: lmstudio, vllm, llamacpp, litellm
-    #   id: qwen3:8b
-    #   baseUrl: http://localhost:11434/v1
-  thinking: off # off | minimal | low | medium | high (reasoning models only)
+  command: [claude] # how to launch Claude Code
+  model: haiku # haiku (fastest, best for voice), sonnet, opus, or a full model name
+  fallbackModels: [] # e.g. [sonnet], used when the model is overloaded
+  # effort: low # low | medium | high | xhigh | max (models with adjustable effort)
   # Extra instructions appended to the built-in system prompt:
   # instructions: |
   #   Use Celsius. The kids' rooms are "Luca's room" and "Sofia's room".
-  maxToolCalls: 16 # hard cap per request
-  maxHistoryTurns: 10 # user turns kept in context
-  conversationTimeoutSec: 300 # forget the conversation after 5 idle minutes
+  maxTurns: 12 # cap on model turns (tool round trips) per request
+  conversationTimeoutSec: 300 # follow-ups resume the same Claude session for 5 idle minutes
   requestTimeoutSec: 90
+  workDir: ~/.cache/casa/claude # empty directory Claude Code runs in
+  # extraArgs: ["--debug-file", "/tmp/casa-claude.log"]
 
 # ── Extra MCP servers ───────────────────────────────────────────────────────
 # Add any MCP server to give the agent more abilities. Each one has its own
 # allow / deny / confirm policy, so you decide exactly what the agent may do.
-# With more than one server, tool names are prefixed with "<server>_".
+# Claude Code connects to them itself; tools are named mcp__<server>__<tool>.
 mcpServers: {}
   # Streamable HTTP / SSE:
   # music:

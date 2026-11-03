@@ -7,8 +7,6 @@ import { type Config, ConfigSchema, type McpServerConfig, McpServerSchema, SttSc
 
 export const DEFAULT_CONFIG_PATHS = ["./config.yaml", "./config.yml", "./casa.yaml", "~/.config/casa/config.yaml"];
 
-export const DEFAULT_MODEL = { provider: "anthropic", id: "claude-haiku-4-5" };
-
 export class ConfigError extends Error {}
 
 export interface LoadedConfig {
@@ -78,7 +76,6 @@ function stripNulls(value: unknown): unknown {
 export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 	const input = (raw && typeof raw === "object" ? stripNulls(raw) : {}) as Record<string, any>;
 	input.agent ??= {};
-	input.agent.model ??= { ...DEFAULT_MODEL };
 	input.voice ??= {};
 
 	// Value.Default does not descend into records or unions, so fill those explicitly.
@@ -95,7 +92,11 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 	const config = withDefaults;
 
 	// Resolve file paths relative to the config file, not the process cwd.
-	const rel = (p: string) => (isAbsolute(p) ? p : resolve(baseDir, expandHome(p)));
+	const rel = (p: string) => {
+		const expanded = expandHome(p);
+		return isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
+	};
+	config.agent.workDir = rel(config.agent.workDir);
 	config.voice.wakeWord.modelDir = rel(config.voice.wakeWord.modelDir);
 	config.voice.wakeWord.models = config.voice.wakeWord.models.map((m) => (/[/\\]|\.(onnx|tflite)$/.test(m) ? rel(m) : m));
 
@@ -123,7 +124,6 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 		if (!server.url && !server.command) {
 			throw new ConfigError(`mcpServers.${name}: set either "url" (http/sse) or "command" (stdio)`);
 		}
-		if (server.cwd) server.cwd = rel(server.cwd);
 	}
 	return config;
 }
