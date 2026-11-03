@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "config.example.yaml",
+    "claude-workspace",
     "README.md"
   ],
   "scripts": {
@@ -23,7 +24,7 @@
     "models:download": "tsx src/cli.ts download-models"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",

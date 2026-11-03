@@ -20,6 +20,7 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json config.example.yaml ./
+COPY claude-workspace ./claude-workspace
 # Claude Code keeps its sessions under $HOME/.claude; log in with CLAUDE_CODE_OAUTH_TOKEN in config/.env.
 ENV NODE_ENV=production CASA_CONFIG=/config/config.yaml HOME=/data
 VOLUME ["/config", "/data"]

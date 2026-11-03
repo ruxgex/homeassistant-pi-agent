@@ -3,7 +3,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { McpError, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServerConfig } from "../config/schema.js";
 import { createLogger } from "../util/log.js";
 import { claudeToolName, decideTool, type ToolDecision } from "./policy.js";
@@ -168,6 +168,27 @@ export class McpConnection {
 		this.prompts = prompts;
 	}
 
+	/** Call a tool directly (Casa uses this to prefetch Home Assistant's live context). Returns its text output. */
+	async callTool(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
+		const run = async () => {
+			const client = await this.connect();
+			return client.callTool({ name, arguments: args }, undefined, { timeout: this.config.timeoutSec * 1000, signal });
+		};
+		let res: Awaited<ReturnType<typeof run>>;
+		try {
+			res = await run();
+		} catch (err) {
+			// JSON-RPC errors come from a live server: don't retry those. Anything else is a transport
+			// failure, e.g. Home Assistant restarted: reconnect once.
+			if (signal?.aborted || err instanceof McpError) throw err;
+			await this.close();
+			res = await run();
+		}
+		const content = Array.isArray(res.content) ? (res.content as McpContent[]) : [];
+		const text = content.map((c) => (c.type === "text" ? (c.text ?? "") : c.type === "resource" ? (c.resource?.text ?? "") : "")).join("\n");
+		return { text: text || (res.structuredContent ? JSON.stringify(res.structuredContent) : ""), isError: res.isError === true };
+	}
+
 	async close(): Promise<void> {
 		const client = this.client;
 		this.client = undefined;
@@ -224,6 +245,10 @@ export class McpManager {
 	/** Tools the agent may use (allowed or needing confirmation). */
 	getTools(): ToolInfo[] {
 		return this.listTools().filter((t) => t.decision !== "deny");
+	}
+
+	connection(server: string): McpConnection | undefined {
+		return this.connections.find((c) => c.name === server);
 	}
 
 	/** Transport per server for Claude Code's MCP config, as discovered when connecting. */

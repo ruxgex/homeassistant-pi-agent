@@ -210,6 +210,8 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 		try {
 			await this.play("wake");
 			for (let turn = 0; turn < 10; turn++) {
+				// Fetch the home's state while the user is still talking.
+				this.agent.prefetch();
 				const text = await this.hear();
 				if (!text) break;
 				log.info(`You: ${text}`);

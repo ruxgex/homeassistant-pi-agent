@@ -77,6 +77,7 @@ async function runChat(config: Config, autoYes: boolean): Promise<void> {
 	const mcp = await connectMcp(config);
 	let rl: Interface | undefined;
 	const agent = new HomeAgent({ config, mcp, mode: "text", confirm: terminalConfirm(() => rl, autoYes) });
+	await agent.warmUp();
 	rl = createInterface({ input: process.stdin, output: process.stdout });
 	console.log(`${config.agent.name} ready (Claude Code, ${agent.model}, ${agent.tools.length} tools). Type /exit to quit.\n`);
 
@@ -130,7 +131,7 @@ async function runChat(config: Config, autoYes: boolean): Promise<void> {
 			},
 		});
 		if (result.error) process.stdout.write(`\n[error] ${result.error}`);
-		else if (!streamed) process.stdout.write(result.text);
+		else if (!streamed) process.stdout.write(result.handledBy === "homeassistant" ? `${result.text}  (Home Assistant)` : result.text);
 		process.stdout.write("\n\n");
 	}
 	await shutdown();
@@ -166,6 +167,7 @@ async function runVoice(config: Config): Promise<void> {
 	}
 	const mcp = await connectMcp(config);
 	const agent = new HomeAgent({ config, mcp, mode: "voice" });
+	await agent.warmUp();
 	const wake = await createWakeWordDetector(config);
 	const voice = new VoicePipeline({ config, agent, wake });
 	voice.on("error", (err) => log.error(err.message));

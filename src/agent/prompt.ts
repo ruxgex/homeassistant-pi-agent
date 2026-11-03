@@ -2,7 +2,6 @@ export interface PromptOptions {
 	name: string;
 	language: string;
 	mode: "voice" | "text";
-	now?: Date;
 	/** Instructions and prompts published by MCP servers. */
 	serverContext?: { server: string; text: string }[];
 	instructions?: string;
@@ -18,11 +17,12 @@ function languageName(code: string): string {
 	}
 }
 
+/**
+ * The system prompt. It holds nothing that changes between requests (the time and the home's
+ * state travel with each message), so a Claude process can be started long before it is used and
+ * the prompt stays cacheable.
+ */
 export function buildSystemPrompt(opts: PromptOptions): string {
-	const now = opts.now ?? new Date();
-	const when = now.toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" });
-	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
 	const base =
 		opts.override ??
 		[
@@ -51,7 +51,13 @@ export function buildSystemPrompt(opts: PromptOptions): string {
 		base,
 		style,
 		`Always reply in ${languageName(opts.language)} (${opts.language}), regardless of the language of tool output.`,
-		`Current date and time: ${when} (${tz}).`,
+		[
+			"How requests arrive:",
+			"- Each user message starts with the current date and time.",
+			"- It may include <home_state>, a snapshot of Home Assistant's live context taken just before the request. Use it to resolve device names and to answer questions about states; call GetLiveContext only if you need fresher data, for example to check the result of an action.",
+			"- It may include <handled_by_home_assistant>: earlier requests that Home Assistant's own intent matcher already carried out. Treat them as part of this conversation.",
+			"- The user's words follow in <request>.",
+		].join("\n"),
 	];
 	if (opts.instructions?.trim()) sections.push(`Additional instructions:\n${opts.instructions.trim()}`);
 	const ctx = (opts.serverContext ?? []).filter((c) => c.text.trim());
@@ -63,4 +69,29 @@ export function buildSystemPrompt(opts: PromptOptions): string {
 		);
 	}
 	return sections.join("\n\n");
+}
+
+export interface UserMessageOptions {
+	text: string;
+	now?: Date;
+	/** Home Assistant GetLiveContext output. */
+	liveContext?: string;
+	/** Exchanges the Home Assistant fast path handled since Claude's last turn. */
+	handled?: { request: string; reply: string }[];
+}
+
+/** The message sent to Claude for one request: time, home state, recent fast-path exchanges, then the request. */
+export function buildUserMessage(opts: UserMessageOptions): string {
+	const now = opts.now ?? new Date();
+	const when = now.toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" });
+	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const parts = [`Current date and time: ${when} (${tz}).`];
+	if (opts.liveContext?.trim()) parts.push(`<home_state>\n${opts.liveContext.trim()}\n</home_state>`);
+	if (opts.handled?.length) {
+		parts.push(
+			`<handled_by_home_assistant>\n${opts.handled.map((h) => `User: ${h.request}\nHome Assistant: ${h.reply}`).join("\n\n")}\n</handled_by_home_assistant>`,
+		);
+	}
+	parts.push(`<request>\n${opts.text}\n</request>`);
+	return parts.join("\n\n");
 }

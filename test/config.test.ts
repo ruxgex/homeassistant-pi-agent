@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildClaudeArgs, buildMcpConfig } from "../src/agent/claude-cli.js";
-import { buildSystemPrompt } from "../src/agent/prompt.js";
-import { buildConfig, ConfigError, interpolateEnv } from "../src/config/load.js";
+import { existsSync } from "node:fs";
+import { buildSystemPrompt, buildUserMessage } from "../src/agent/prompt.js";
+import { BUNDLED_CLAUDE_MD, buildConfig, ConfigError, interpolateEnv } from "../src/config/load.js";
 import { claudeToolName, decideTool } from "../src/mcp/policy.js";
 
 describe("config", () => {
@@ -13,7 +14,9 @@ describe("config", () => {
 
 	it("applies defaults and registers the Home Assistant MCP server", () => {
 		const c = buildConfig({ homeassistant: { url: "http://ha.local:8123/", token: "t", confirm: ["HassTurnOff"] } }, "/srv/casa");
-		expect(c.agent).toMatchObject({ command: ["claude"], model: "haiku", maxTurns: 12 });
+		expect(c.agent).toMatchObject({ command: ["claude"], model: "haiku", maxTurns: 12, effort: "low", liveContext: true, claudeMd: BUNDLED_CLAUDE_MD });
+		expect(existsSync(BUNDLED_CLAUDE_MD)).toBe(true);
+		expect(c.homeassistant?.fastPath).toBe(false);
 		expect(c.agent.workDir).toBe(`${process.env.HOME}/.cache/casa/claude`);
 		expect(c.voice.wakeWord.modelDir).toBe("/srv/casa/models");
 		expect(c.mcpServers.homeassistant).toMatchObject({
@@ -94,7 +97,7 @@ describe("Claude Code invocation", () => {
 			usePermissionTool: true,
 			resume: "abc",
 		});
-		expect(args.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
+		expect(args.slice(0, 7)).toEqual(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
 		const at = (f: string) => args[args.indexOf(f) + 1];
 		expect(at("--model")).toBe("haiku");
 		expect(at("--effort")).toBe("low");
@@ -102,7 +105,8 @@ describe("Claude Code invocation", () => {
 		expect(at("--permission-prompt-tool")).toBe("mcp__casa_approval__approve");
 		expect(at("--resume")).toBe("abc");
 		expect(args).not.toContain("--disallowedTools");
-		expect(args).not.toContain("--include-partial-messages");
+		expect(at("--setting-sources")).toBe("project");
+		expect(buildClaudeArgs({ agent: { ...config.agent, effort: "default", claudeMd: false }, systemPrompt: "", mcpConfigPath: "", allowedTools: [], disallowedTools: [], usePermissionTool: false })).not.toContain("--effort");
 		expect(args.at(-1)).toBe("--debug");
 	});
 });
@@ -121,6 +125,22 @@ describe("system prompt", () => {
 		expect(p).toContain("spoken aloud");
 		expect(p).toContain('<server name="homeassistant">\nAssist prompt\n</server>');
 		expect(p).toContain("Call me Ruggero.");
+	});
+});
+
+describe("user message", () => {
+	it("carries time, home state, fast-path history and the request", () => {
+		const m = buildUserMessage({
+			text: "turn it back on",
+			now: new Date("2026-11-03T12:00:00Z"),
+			liveContext: "- kitchen lights: off",
+			handled: [{ request: "turn off the kitchen lights", reply: "Turned off the kitchen lights" }],
+		});
+		expect(m).toMatch(/^Current date and time: Tuesday,? 3 November 2026/);
+		expect(m).toContain("<home_state>\n- kitchen lights: off\n</home_state>");
+		expect(m).toContain("User: turn off the kitchen lights\nHome Assistant: Turned off the kitchen lights");
+		expect(m.endsWith("<request>\nturn it back on\n</request>")).toBe(true);
+		expect(buildUserMessage({ text: "hi" })).not.toContain("<home_state>");
 	});
 });
 

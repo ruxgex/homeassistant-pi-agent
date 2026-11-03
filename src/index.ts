@@ -4,6 +4,7 @@ export * from "./agent/home-agent.js";
 export * from "./agent/prompt.js";
 export * from "./config/load.js";
 export * from "./config/schema.js";
+export * from "./homeassistant/fast-path.js";
 export * from "./mcp/manager.js";
 export * from "./mcp/policy.js";
 export * from "./voice/audio/devices.js";

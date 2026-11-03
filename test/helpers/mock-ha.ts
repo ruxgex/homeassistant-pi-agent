@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { createServer, type Server as HttpServer } from "node:http";
+import type { Duplex } from "node:stream";
 import type { AddressInfo } from "node:net";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -27,6 +29,15 @@ const targetSchema = {
 export async function startMockHomeAssistant() {
 	const devices: Record<string, "on" | "off"> = { "kitchen lights": "on", "living room lamp": "off", "front door": "off" };
 	const calls: { name: string; args: Record<string, unknown> }[] = [];
+	/** Sentences run through the built-in conversation agent (/api/conversation/process). */
+	const conversations: string[] = [];
+
+	// A toy version of HA's built-in intent matcher: "turn on/off the <device>".
+	const recognize = (text: string): { intent: string; device: string } | undefined => {
+		const m = /^turn (on|off) (?:the )?(.+?)[.!]?$/i.exec(text.trim());
+		if (!m || !(m[2].toLowerCase() in devices)) return undefined;
+		return { intent: m[1].toLowerCase() === "on" ? "HassTurnOn" : "HassTurnOff", device: m[2].toLowerCase() };
+	};
 
 	const makeServer = () => {
 		const server = new Server({ name: "home-assistant", version: "2026.10.0" }, { capabilities: { tools: {}, prompts: {} } });
@@ -67,6 +78,21 @@ export async function startMockHomeAssistant() {
 			res.writeHead(401).end("Unauthorized");
 			return;
 		}
+		if (req.url === "/api/conversation/process" && req.method === "POST") {
+			const chunks: Buffer[] = [];
+			for await (const c of req) chunks.push(c as Buffer);
+			const { text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+			conversations.push(text);
+			const hit = recognize(text);
+			res.writeHead(200, { "Content-Type": "application/json" });
+			if (!hit) {
+				res.end(JSON.stringify({ response: { response_type: "error", data: { code: "no_intent_match" }, speech: { plain: { speech: "Sorry, I couldn't understand that" } } } }));
+				return;
+			}
+			devices[hit.device] = hit.intent === "HassTurnOn" ? "on" : "off";
+			res.end(JSON.stringify({ response: { response_type: "action_done", speech: { plain: { speech: `Turned ${devices[hit.device]} the ${hit.device}` } } } }));
+			return;
+		}
 		if (!req.url?.startsWith("/api/mcp")) {
 			res.writeHead(404).end();
 			return;
@@ -88,6 +114,43 @@ export async function startMockHomeAssistant() {
 		await server.connect(transport);
 		await transport.handleRequest(req, res, body);
 	});
+	// Just enough of the WebSocket protocol for HA's API: auth, then the intent debug command.
+	http.on("upgrade", (req, socket: Duplex) => {
+		if (req.url !== "/api/websocket") return socket.destroy();
+		const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+		socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+		const send = (obj: unknown) => {
+			const payload = Buffer.from(JSON.stringify(obj));
+			const header = payload.length < 126 ? Buffer.from([0x81, payload.length]) : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 255]);
+			socket.write(Buffer.concat([header, payload]));
+		};
+		let buf = Buffer.alloc(0);
+		socket.on("data", (chunk: Buffer) => {
+			buf = Buffer.concat([buf, chunk]);
+			while (buf.length >= 2) {
+				const opcode = buf[0] & 0x0f;
+				let len = buf[1] & 0x7f;
+				let off = 2;
+				if (len === 126) {
+					len = buf.readUInt16BE(2);
+					off = 4;
+				}
+				if (buf.length < off + 4 + len) return;
+				const mask = buf.subarray(off, off + 4);
+				const data = Buffer.from(buf.subarray(off + 4, off + 4 + len).map((b, i) => b ^ mask[i % 4]));
+				buf = buf.subarray(off + 4 + len);
+				if (opcode === 8) return socket.end();
+				const msg = JSON.parse(data.toString("utf8"));
+				if (msg.type === "auth") send(msg.access_token === HA_TOKEN ? { type: "auth_ok" } : { type: "auth_invalid", message: "Invalid access token" });
+				else if (msg.type === "conversation/agent/homeassistant/debug") {
+					const hit = recognize(msg.sentences[0]);
+					send({ id: msg.id, type: "result", success: true, result: { results: [hit ? { intent: { name: hit.intent }, match: true } : null] } });
+				}
+			}
+		});
+		socket.on("error", () => {});
+		send({ type: "auth_required" });
+	});
 	await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
 	const { port } = http.address() as AddressInfo;
 
@@ -95,6 +158,11 @@ export async function startMockHomeAssistant() {
 		url: `http://127.0.0.1:${port}`,
 		devices,
 		calls,
-		close: () => new Promise<void>((resolve) => http.close(() => resolve())),
+		conversations,
+		close: () =>
+			new Promise<void>((resolve) => {
+				http.closeAllConnections();
+				http.close(() => resolve());
+			}),
 	};
 }

@@ -1,11 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Value } from "typebox/value";
 import { parse as parseYaml } from "yaml";
 import type { TSchema } from "typebox";
 import { type Config, ConfigSchema, type McpServerConfig, McpServerSchema, SttSchema, TtsSchema } from "./schema.js";
 
 export const DEFAULT_CONFIG_PATHS = ["./config.yaml", "./config.yml", "./casa.yaml", "~/.config/casa/config.yaml"];
+
+/** The CLAUDE.md handbook shipped with Casa (same path from src/ and dist/). */
+export const BUNDLED_CLAUDE_MD = fileURLToPath(new URL("../../claude-workspace/CLAUDE.md", import.meta.url));
 
 export class ConfigError extends Error {}
 
@@ -97,6 +101,7 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 		return isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
 	};
 	config.agent.workDir = rel(config.agent.workDir);
+	if (config.agent.claudeMd !== false) config.agent.claudeMd = config.agent.claudeMd ? rel(config.agent.claudeMd) : BUNDLED_CLAUDE_MD;
 	config.voice.wakeWord.modelDir = rel(config.voice.wakeWord.modelDir);
 	config.voice.wakeWord.models = config.voice.wakeWord.models.map((m) => (/[/\\]|\.(onnx|tflite)$/.test(m) ? rel(m) : m));
 

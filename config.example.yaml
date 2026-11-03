@@ -18,6 +18,10 @@ homeassistant:
   allow: ["*"]
   deny: [] # e.g. [HassBroadcast]
   confirm: [] # ask before running, e.g. [HassTurnOn, HassTurnOff] or ["*Lock*"]
+  # Let Home Assistant's built-in intent matcher handle simple commands ("turn off the kitchen
+  # lights") locally, and only ask Claude when it doesn't understand. Much faster, and saves plan
+  # usage. Only intents the policy above allows outright run this way; others go to Claude.
+  fastPath: true
 
 # ── Agent (Claude Code) ─────────────────────────────────────────────────────
 # Every request runs `claude -p` (Claude Code in headless mode), so it uses the account
@@ -29,14 +33,19 @@ agent:
   command: [claude] # how to launch Claude Code
   model: haiku # haiku (fastest, best for voice), sonnet, opus, or a full model name
   fallbackModels: [] # e.g. [sonnet], used when the model is overloaded
-  # effort: low # low | medium | high | xhigh | max (models with adjustable effort)
+  effort: low # low | medium | high | xhigh | max, or default; low keeps replies fast
+  # House handbook (CLAUDE.md) Claude reads on every request. Default: the bundled
+  # claude-workspace/CLAUDE.md. Copy it, fill in "This home", and point here: ./CLAUDE.md
+  # claudeMd: ./CLAUDE.md
+  liveContext: true # send Home Assistant's current state with each request (saves a tool round trip)
   # Extra instructions appended to the built-in system prompt:
   # instructions: |
   #   Use Celsius. The kids' rooms are "Luca's room" and "Sofia's room".
   maxTurns: 12 # cap on model turns (tool round trips) per request
-  conversationTimeoutSec: 300 # follow-ups resume the same Claude session for 5 idle minutes
+  conversationTimeoutSec: 300 # follow-ups stay in the same Claude session for 5 idle minutes
   requestTimeoutSec: 90
-  workDir: ~/.cache/casa/claude # empty directory Claude Code runs in
+  workDir: ~/.cache/casa/claude # directory Claude Code runs in (Casa puts CLAUDE.md there)
+  recycleIdleSec: 3600 # restart the idle, pre-started Claude process every hour
   # extraArgs: ["--debug-file", "/tmp/casa-claude.log"]
 
 # ── Extra MCP servers ───────────────────────────────────────────────────────

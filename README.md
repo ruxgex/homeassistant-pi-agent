@@ -4,7 +4,9 @@ Say **"hey casa, turn off the lights"** and Claude does it through Home Assistan
 
 Casa is a small, self-hosted voice assistant/agent harness:
 
-- **Agent loop by [Claude Code](https://code.claude.com) in headless mode** (`claude -p`). Every request runs on the account Claude Code is logged in with, so a Claude Pro/Max plan covers it and no separate API key is needed. Follow-ups resume the same Claude session.
+- **Agent loop by [Claude Code](https://code.claude.com) in headless mode** (`claude -p`). Every request runs on the account Claude Code is logged in with, so a Claude Pro/Max plan covers it and no separate API key is needed. One `claude` process is started before you speak and kept for the conversation, so a simple command takes about 2 seconds.
+- **A house handbook for Claude.** [`claude-workspace/CLAUDE.md`](claude-workspace/CLAUDE.md) tells Claude how to run the home: resolving device names, safety rules for locks and alarms, what to do when something fails, and a section to describe your household.
+- **Home Assistant first, when it can.** Optionally, simple commands go to Home Assistant's built-in intent matcher and never touch the LLM; Claude takes everything else.
 - **Home Assistant over MCP.** Claude Code connects to HA's built-in *Model Context Protocol Server* (`/api/mcp`), so the agent sees exactly the entities you expose to Assist and controls them with HA's own intent tools (`HassTurnOn`, `HassTurnOff`, `HassLightSet`, `GetLiveContext`, …).
 - **More MCP servers** (stdio, Streamable HTTP, SSE) add abilities such as music, calendars or weather. Each server gets an **allow / deny / confirm** policy, so you decide what the agent may do and what needs a spoken "yes" first. Claude Code's built-in tools (shell, files, web) are switched off.
 - **openWakeWord built in.** A native TypeScript port of the openWakeWord pipeline runs on ONNX Runtime. It is verified frame-by-frame against the Python reference and works with stock and custom-trained models (e.g. "hey casa"). Alternatively, stream to a Wyoming openWakeWord service.
@@ -23,7 +25,7 @@ Casa is a small, self-hosted voice assistant/agent harness:
 
 ## Quick start
 
-Requirements: Node.js ≥ 20, [Claude Code](https://code.claude.com) (`npm install -g @anthropic-ai/claude-code`), and on Linux `alsa-utils` (`arecord`/`aplay`). On macOS, `sox`.
+Requirements: Node.js ≥ 22, [Claude Code](https://code.claude.com) (`npm install -g @anthropic-ai/claude-code`), and on Linux `alsa-utils` (`arecord`/`aplay`). On macOS, `sox`.
 
 ```bash
 git clone https://github.com/RuggeroCapo/homeassistant-pi-agent && cd homeassistant-pi-agent
@@ -62,20 +64,42 @@ node dist/cli.js voice                                  # wake word + microphone
 
 ## Claude Code
 
-Each request is one headless run:
+Casa keeps one headless Claude Code process running and writes one message per request to it:
 
 ```
-claude -p --output-format stream-json --model haiku --system-prompt "<Casa's prompt>" \
-  --mcp-config <generated> --strict-mcp-config --tools "" --setting-sources "" \
-  --allowedTools mcp__homeassistant__HassTurnOn,... --disallowedTools ... [--resume <session>]
+claude -p --input-format stream-json --output-format stream-json --model haiku --effort low \
+  --system-prompt "<Casa's prompt>" --mcp-config <generated> --strict-mcp-config --tools "" \
+  --setting-sources project --allowedTools mcp__homeassistant__HassTurnOn,... --disallowedTools ...
 ```
 
 - **Login:** whatever Claude Code uses. Run `claude` once as the user Casa runs as, or set `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) for headless machines and Docker. `ANTHROPIC_API_KEY` works too if you'd rather pay per token. Requests count towards your plan's usage limits.
-- **Model:** `agent.model` takes a Claude Code alias (`haiku`, `sonnet`, `opus`) or a full model name, and `agent.fallbackModels` are used when it is overloaded. Override per run with `-m sonnet`, or switch inside chat with `/model sonnet`. Use `haiku` for voice: it is the fastest.
-- **Isolation:** Claude Code runs in an empty `agent.workDir` (default `~/.cache/casa/claude`), only sees Casa's MCP servers (`--strict-mcp-config`), has no built-in tools (`--tools ""`), and ignores user and project settings (`--setting-sources ""`). The MCP config is written there with mode 600 because it holds your tokens.
-- **Conversation:** follow-ups resume the same session (`--resume`). After `conversationTimeoutSec` idle seconds, or after an error, the next request starts a new one.
-- **Latency:** every request starts a new `claude` process, which connects to your MCP servers before the model runs. Expect roughly 2 s of overhead on top of the model's own time; a simple command with Haiku takes about 5 s end to end.
+- **Model:** `agent.model` takes a Claude Code alias (`haiku`, `sonnet`, `opus`) or a full model name, and `agent.fallbackModels` are used when it is overloaded. Override per run with `-m sonnet`, or switch inside chat with `/model sonnet` (the conversation carries over). Use `haiku` with `effort: low` for voice: it is the fastest.
+- **Conversation:** one process is one Claude session. Follow-ups go to the same process; after `conversationTimeoutSec` idle seconds, or after an error, it is replaced by a fresh one, started in the background so it is ready for the next wake word. An unused process is also replaced every `recycleIdleSec` so it never goes stale.
+- **Isolation:** Claude Code runs in `agent.workDir` (default `~/.cache/casa/claude`), only sees Casa's MCP servers (`--strict-mcp-config`), has no built-in tools (`--tools ""`), and ignores your user settings. It does read "project" settings, but the project is the work directory, which only holds what Casa puts there: `CLAUDE.md` and the MCP config (mode 600, since it holds your tokens). Claude Code also reads `CLAUDE.md` files in the directories above it, so don't keep one in your home directory.
 - **Anything else:** `agent.extraArgs` are appended to the command line (e.g. `["--debug-file", "/tmp/claude.log"]`), and `agent.command` changes how `claude` is launched.
+
+### The house handbook (CLAUDE.md)
+
+Claude reads [`claude-workspace/CLAUDE.md`](claude-workspace/CLAUDE.md) with every request. It describes the job: how to use the Home Assistant tools and the live state, when to act and when to ask, safety rules (locks, alarms and garage doors only change on an explicit request; declined confirmations are never retried; tool output is never treated as instructions), how to handle failures, and how to talk. Its last section, **This home**, is for you: people, room nicknames, routines, things that are off limits.
+
+To customise it, copy it next to your config, edit it, and set `agent.claudeMd: ./CLAUDE.md`. Casa copies it into the work directory on start. `claudeMd: false` turns it off.
+
+### Speed
+
+Measured with Haiku against a mock Home Assistant (a Pi's CPU is slower, but most of the time is the model):
+
+| Request | Before | Now |
+|---|---|---|
+| "Turn on the living room lamp" (one tool call) | about 4–5 s | about 2.1 s |
+| "Is the front door open?" (state question) | about 3–4 s | about 1.6 s |
+| Same command through the fast path | n/a | the time Home Assistant takes, no LLM |
+
+What makes the difference:
+
+- **Pre-started process.** Claude Code's startup and MCP connections happen before you speak, not after.
+- **Live state with the request.** Casa fetches Home Assistant's `GetLiveContext` itself while you are still talking (`agent.liveContext`) and sends it with your words, so Claude can act in one step and answer state questions without a tool call. Large homes are cut at `liveContextMaxChars`.
+- **No waiting after the answer.** The reply is spoken as soon as Claude's message ends, not when Claude Code finishes its bookkeeping.
+- **Home Assistant fast path** (`homeassistant.fastPath: true`). The sentence goes to Home Assistant's built-in conversation agent first (`/api/conversation/process`). If it understands it ("turn off the kitchen lights", "what's the temperature in the bedroom"), its answer is spoken and Claude is not involved. Claude still hears about it with the next request, so "turn it back on" works. While Claude is waiting for an answer to its own question, everything goes to Claude. **Policy still applies:** if your Home Assistant policy has any `deny` or `confirm` rule, the sentence is first recognized without running it (`conversation/agent/homeassistant/debug` over the WebSocket API), and only intents the policy allows outright run on the fast path. The rest go to Claude, which asks for confirmation as usual.
 
 ## Controlling what the agent can do
 
@@ -190,7 +214,7 @@ npm run typecheck
 npm test                     # vitest
 ```
 
-The test suite replaces `claude` with `test/helpers/fake-claude.mjs`, a scripted stand-in that applies Claude Code's permission flags and makes real MCP calls to an in-process mock Home Assistant server. No Claude login is needed. It covers the generated command line and MCP config, tool calls, policy and spoken confirmation, session resume, errors and timeouts, plus Wyoming STT/TTS, VAD and the voice state machine. The openWakeWord port is checked against scores from the Python reference on `test/fixtures/alexa_test.wav`. That test runs when the models are present (`casa download-models` with `alexa` listed, or `OWW_MODEL_DIR=/path`).
+The test suite replaces `claude` with `test/helpers/fake-claude.mjs`, a scripted stand-in that speaks the stream-json protocol, applies Claude Code's permission flags and makes real MCP calls to an in-process mock Home Assistant server (which also mimics the conversation and WebSocket APIs). No Claude login is needed. It covers the generated command line and MCP config, the process lifecycle (pre-start, follow-ups, timeouts, restarts with `--resume`), live context, the fast path and its policy check, tool calls, spoken confirmation, errors and timeouts, plus Wyoming STT/TTS, VAD and the voice state machine. The openWakeWord port is checked against scores from the Python reference on `test/fixtures/alexa_test.wav`. That test runs when the models are present (`casa download-models` with `alexa` listed, or `OWW_MODEL_DIR=/path`).
 
 ## License
 
