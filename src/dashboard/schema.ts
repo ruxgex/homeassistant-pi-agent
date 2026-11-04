@@ -73,7 +73,8 @@ export interface Dashboard {
 	updatedAt: number;
 }
 
-export const MAX_WIDGETS = 16;
+/** Each widget is a WebGL context in the browser, which keeps ~16 alive (the backdrop and orb use two). */
+export const MAX_WIDGETS = 12;
 
 export function emptyDashboard(): Dashboard {
 	return { title: "", widgets: [], updatedAt: 0 };
