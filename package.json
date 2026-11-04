@@ -16,10 +16,13 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/web/ui','dist/web/ui',{recursive:true})\"",
+    "build": "npm run build:server && npm run build:ui",
+    "build:server": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/web/panel','dist/web/panel',{recursive:true})\"",
+    "build:ui": "vite build --config ui/vite.config.ts",
+    "dev:ui": "vite --config ui/vite.config.ts",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json",
     "test": "vitest --run",
     "models:download": "tsx src/cli.ts download-models"
   },
@@ -27,14 +30,24 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
+    "@ag-ui/core": "^1.0.3",
     "@modelcontextprotocol/sdk": "^1.20.0",
     "typebox": "^1.4.3",
     "yaml": "^2.8.1"
   },
   "devDependencies": {
+    "@tanstack/ai": "^1.0.1",
+    "@tanstack/ai-client": "^1.0.1",
+    "@tanstack/ai-react": "^1.0.1",
     "@types/node": "^22.10.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.20.0",
     "typescript": "^5.9.3",
+    "vite": "^7.3.7",
     "vitest": "^3.2.4"
   },
   "optionalDependencies": {

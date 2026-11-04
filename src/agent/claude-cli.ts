@@ -18,6 +18,7 @@ export function buildMcpConfig(
 	servers: Record<string, McpServerConfig>,
 	transports: Record<string, "http" | "sse" | "stdio"> = {},
 	approval?: { url: string; token: string },
+	local: { name: string; url: string; token: string }[] = [],
 ): { mcpServers: Record<string, ClaudeMcpServer> } {
 	const out: Record<string, ClaudeMcpServer> = {};
 	for (const [name, cfg] of Object.entries(servers)) {
@@ -29,6 +30,7 @@ export function buildMcpConfig(
 				? { type: "stdio", command: cfg.command!, args: cfg.args ?? [], ...(cfg.env ? { env: cfg.env } : {}) }
 				: { type: kind, url: cfg.url!, ...(cfg.headers ? { headers: cfg.headers } : {}) };
 	}
+	for (const l of local) out[l.name] = { type: "http", url: l.url, headers: { Authorization: `Bearer ${l.token}` } };
 	if (approval) {
 		out[APPROVAL_SERVER] = { type: "http", url: approval.url, headers: { Authorization: `Bearer ${approval.token}` } };
 	}

@@ -1,0 +1,146 @@
+import type { EntityState } from "../live";
+
+export const UNAVAILABLE = new Set(["unavailable", "unknown"]);
+
+export function num(s: EntityState | undefined): number | undefined {
+	if (!s || UNAVAILABLE.has(s.state)) return undefined;
+	const n = Number(s.state);
+	return Number.isFinite(n) ? n : undefined;
+}
+
+export function fmtNumber(n: number | undefined, decimals?: number): string {
+	if (n === undefined) return "—";
+	const d = decimals ?? (Math.abs(n) >= 100 ? 0 : Math.abs(n) >= 10 ? 1 : 2);
+	return n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 });
+}
+
+const STATE_WORDS: Record<string, string> = {
+	on: "On",
+	off: "Off",
+	open: "Open",
+	closed: "Closed",
+	opening: "Opening",
+	closing: "Closing",
+	locked: "Locked",
+	unlocked: "Unlocked",
+	home: "Home",
+	not_home: "Away",
+	playing: "Playing",
+	paused: "Paused",
+	idle: "Idle",
+	standby: "Standby",
+	unavailable: "Unavailable",
+	unknown: "Unknown",
+	heat: "Heat",
+	cool: "Cool",
+	heat_cool: "Auto",
+	auto: "Auto",
+	dry: "Dry",
+	fan_only: "Fan",
+	armed_away: "Armed away",
+	armed_home: "Armed home",
+	disarmed: "Disarmed",
+	triggered: "Triggered",
+	cleaning: "Cleaning",
+	docked: "Docked",
+	sunny: "Sunny",
+	"clear-night": "Clear night",
+	partlycloudy: "Partly cloudy",
+	cloudy: "Cloudy",
+	fog: "Fog",
+	rainy: "Rain",
+	pouring: "Pouring rain",
+	"lightning-rainy": "Thunderstorm",
+	lightning: "Lightning",
+	snowy: "Snow",
+	"snowy-rainy": "Sleet",
+	hail: "Hail",
+	windy: "Windy",
+	"windy-variant": "Windy",
+	exceptional: "Exceptional",
+};
+
+/** A short human state: "21.5 °C", "On", "Open". */
+export function fmtState(s: EntityState | undefined): string {
+	if (!s) return "—";
+	const n = num(s);
+	if (n !== undefined && s.entity_id.split(".")[0] !== "input_select") return `${fmtNumber(n)}${s.unit ? ` ${s.unit}` : ""}`;
+	if (s.entity_id.startsWith("scene.") || s.entity_id.startsWith("button.")) return "";
+	if (/^\d{4}-\d\d-\d\dT/.test(s.state)) return new Date(s.state).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+	return STATE_WORDS[s.state] ?? s.state.replace(/_/g, " ");
+}
+
+export const isOn = (s: EntityState | undefined) => !!s && ["on", "open", "playing", "heat", "cool", "home", "unlocked"].includes(s.state);
+
+/** Colour temperature in kelvin → rgb 0..255 (Tanner Helland's approximation). */
+export function kelvinToRgb(k: number): [number, number, number] {
+	const t = k / 100;
+	const r = t <= 66 ? 255 : 329.698727446 * (t - 60) ** -0.1332047592;
+	const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755148492;
+	const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+	const c = (v: number) => Math.min(255, Math.max(0, v));
+	return [c(r), c(g), c(b)];
+}
+
+/** The colour a light shines with, in 0..1. */
+export function lightColor(s: EntityState | undefined): [number, number, number] {
+	const a = s?.attributes ?? {};
+	if (Array.isArray(a.rgb_color)) return a.rgb_color.map((v: number) => v / 255) as [number, number, number];
+	if (typeof a.color_temp_kelvin === "number") return kelvinToRgb(a.color_temp_kelvin).map((v) => v / 255) as [number, number, number];
+	return [1, 0.82, 0.58];
+}
+
+/** A sensible 0..1 range for a numeric sensor, unless the widget sets props.min / props.max. */
+export function rangeFor(s: EntityState | undefined, props: Record<string, any>): [number, number] {
+	if (typeof props.min === "number" && typeof props.max === "number" && props.max > props.min) return [props.min, props.max];
+	const unit = s?.unit ?? "";
+	const dc = s?.device_class ?? "";
+	if (unit === "%" || ["humidity", "battery", "moisture"].includes(dc)) return [0, 100];
+	if (unit === "°C") return [0, 35];
+	if (unit === "°F") return [32, 95];
+	if (dc === "aqi") return [0, 300];
+	if (unit === "ppm" || dc === "carbon_dioxide") return [400, 2000];
+	const v = num(s) ?? 1;
+	return [Math.min(0, v), Math.max(Math.abs(v) * 1.5, 1)];
+}
+
+export const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
+
+/** Normalise series to 0..1 together (shared scale) or each on its own. */
+export function normalise(series: number[][], shared: boolean): { data: number[][]; min: number; max: number } {
+	const all = series.flat();
+	if (!all.length) return { data: series, min: 0, max: 1 };
+	const gmin = Math.min(...all);
+	const gmax = Math.max(...all);
+	const scale = (vals: number[], lo: number, hi: number) => {
+		const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.1 || 1;
+		return vals.map((v) => (v - (lo - pad)) / (hi + pad - (lo - pad)));
+	};
+	return {
+		data: series.map((vals) => (shared || !vals.length ? scale(vals, gmin, gmax) : scale(vals, Math.min(...vals), Math.max(...vals)))),
+		min: gmin,
+		max: gmax,
+	};
+}
+
+/** Series colours derived from the accent. */
+export const SERIES_COLORS = ["#8b9cff", "#4de2c5", "#ff8fb1", "#ffc46b"];
+
+export function shortName(s: EntityState | undefined, area?: string): string {
+	if (!s) return "";
+	let n = s.name;
+	if (area && n.toLowerCase().startsWith(`${area.toLowerCase()} `)) {
+		const rest = n.slice(area.length).trim();
+		if (rest) n = rest[0].toUpperCase() + rest.slice(1);
+	}
+	return n;
+}
+
+export function relTime(iso: string | undefined): string {
+	if (!iso) return "";
+	const s = (Date.now() - Date.parse(iso)) / 1000;
+	if (s < 60) return "just now";
+	if (s < 3600) return `${Math.round(s / 60)} min ago`;
+	if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+	return `${Math.round(s / 86400)} d ago`;
+}

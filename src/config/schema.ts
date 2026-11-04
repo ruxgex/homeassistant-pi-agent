@@ -210,6 +210,12 @@ export const WebSchema = Type.Object(
 		host: Type.String({ default: "0.0.0.0", description: "Address to listen on; 0.0.0.0 makes the panel reachable from the network" }),
 		port: Type.Integer({ minimum: 0, maximum: 65535, default: 8765 }),
 		token: Type.Optional(Type.String({ description: "Password required to open the panel (strongly recommended on shared networks)" })),
+		dashboard: Type.Boolean({ default: true, description: "Let the agent build live dashboards in the web app (adds the casa_ui tools)" }),
+		entities: Type.Union([Type.Literal("exposed"), Type.Literal("all")], {
+			default: "exposed",
+			description: "Entities the dashboard may show: the ones exposed to Assist, or all of them",
+		}),
+		dashboardFile: Type.Optional(Type.String({ description: "Where the dashboard is saved (default $XDG_STATE_HOME/casa/dashboard.json)" })),
 	},
 	{ additionalProperties: false, default: {} },
 );

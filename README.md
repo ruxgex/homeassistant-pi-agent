@@ -12,6 +12,7 @@ Casa is a small, self-hosted voice assistant/agent harness:
 - **openWakeWord built in.** A native TypeScript port of the openWakeWord pipeline runs on ONNX Runtime. It is verified frame-by-frame against the Python reference and works with stock and custom-trained models (e.g. "hey casa"). Alternatively, stream to a Wyoming openWakeWord service.
 - **Microphone pipeline:** wake word → capture until silence → STT → agent → TTS. It has follow-up turns (no wake word needed when the agent asks a question), barge-in, chimes and spoken confirmations.
 - **Pluggable speech:** STT and TTS can be Wyoming (faster-whisper, piper), Home Assistant's own STT/TTS entities, any OpenAI-compatible API, or a local command.
+- **Generative dashboards in WebGL.** Ask "show me the living room" and Claude builds a live dashboard on every open screen. The widgets come from a WebGL component library and are drawn with [html-in-canvas](https://github.com/WICG/html-in-canvas), so the shaders light, refract, ripple and dissolve the real, clickable HTML. The chat runs on [TanStack AI](https://tanstack.com/ai) over the [AG-UI](https://docs.ag-ui.com) protocol.
 - **Web control panel:** watch the assistant live from any browser on your network, chat or push-to-talk when the wake word fails, approve confirmations, and test STT, TTS, speaker and wake word separately.
 
 ```
@@ -63,14 +64,14 @@ node dist/cli.js voice                                  # wake word + microphone
 
 `npm link` installs the `casa` command globally.
 
-### 3. Open the control panel
+### 3. Open the web app
 
 ```bash
-node dist/cli.js web          # panel + voice (if voice.stt is set) → http://<pi-address>:8765
+node dist/cli.js web          # web app + voice (if voice.stt is set) → http://<pi-address>:8765
 node dist/cli.js voice --web  # same thing, starting from voice mode
 ```
 
-See [Web control panel](#web-control-panel) below.
+See [Web app and generative dashboards](#web-app-and-generative-dashboards) and [Web control panel](#web-control-panel) below.
 
 ## Claude Code
 
@@ -186,9 +187,45 @@ Set `language: it` (or `de`, `fr`, `es`, …) to make the agent reply in that la
 - **Output:** `aplay` / `afplay` / `ffplay` / `mpv` / `mpg123`, or `voice.audio.outputCommand` (`{file}` = audio file).
 - **End of speech:** detected by an adaptive energy VAD. Tune it under `voice.listen` (`silenceSec`, `energyRatio`, `minEnergy`).
 
+## Web app and generative dashboards
+
+![A dashboard Casa built from one sentence](docs/dashboard.jpg)
+
+`http://<pi>:8765` is a deliberately bare screen: an aurora that follows the assistant (idle, listening, thinking, speaking), the dashboard, and one input with the agent's orb in it. Type a request, or tap the orb to talk through the device's microphone. The latest exchange appears above the input and fades; tap it for the whole conversation. Confirmations show up there as **Allow / Decline**.
+
+Ask to *see* something ("show me the living room", "build an energy dashboard", "put the weather and the thermostat up") and Claude composes a dashboard. Widgets dissolve in, update live as the house changes, and react to taps: toggle and dim lights, set the thermostat, play/pause, move blinds. Voice requests update the screen too, and every open browser shows the same dashboard. It is saved, so it survives restarts.
+
+**How it works**
+
+```
+browser ── TanStack AI useChat ── POST /api/agui (AG-UI RunAgentInput → SSE events) ──► voice pipeline ─► claude -p
+   ▲                                                                                                       │ MCP
+   └──── GET /api/live (AG-UI STATE_SNAPSHOT + STATE_DELTA) ◄── dashboard store ◄── casa_ui MCP server ◄───┘
+                     ▲                                             (show_dashboard, add_widgets, …)
+                     └── Home Assistant WebSocket (states, areas, Assist exposure, history)
+```
+
+- **Chat over AG-UI.** The web app uses TanStack AI's `useChat` with its `fetchServerSentEvents` connection. `POST /api/agui` takes an AG-UI `RunAgentInput` and answers with AG-UI events: `RUN_STARTED`, `TEXT_MESSAGE_*` as Claude streams, `TOOL_CALL_START/ARGS/END/RESULT` for each tool, `RUN_FINISHED` or `RUN_ERROR`. A new `threadId` starts a new Claude session; closing the stream cancels the run. Any AG-UI client can talk to it.
+- **Shared state over AG-UI.** `GET /api/live` sends a `STATE_SNAPSHOT` (dashboard, the states of the entities on it, voice state, pending confirmations), then `STATE_DELTA` JSON patches, plus `CUSTOM` events for the microphone level and spoken turns.
+- **The agent's tools.** Casa runs a loopback MCP server, `casa_ui`, and gives Claude its tools: `find_entities`, `show_dashboard`, `add_widgets`, `remove_widgets`, `get_dashboard`. Widgets are checked before they are shown (entities must exist, be the right kind, and be numeric for charts) and Claude gets told what to fix.
+- **What the dashboard may see.** By default (`web.entities: exposed`) only entities exposed to Assist, the same ones the voice agent sees. Taps call Home Assistant directly, but only on entities that are on the dashboard and only from a fixed allow-list (lights, switches, fans, covers, climate, media, scenes, vacuums). Locks, alarms, scripts and garage doors are display-only: those go through the agent and its confirm policy.
+
+**The component library** (`ui/src/components`, live demo at `#components`): `Aurora`, `Orb`, `GlowPanel` (volumetric light in each lamp's real colour, lighting the HTML), `FillPanel` (liquid that floods a switch), `LiquidOrb` (a glass orb of liquid with caustics and bubbles, refracting the number), `NeonSpark` and `NeonChart` (self-drawing neon lines with a holographic figure), `ThermalRing` (cold-to-hot ring with heat haze or frost on the HTML), `SkyPanel` (live sky; rain beads on the glass and each drop refracts the text), `WavePanel` (light ribbons that move with the music), `ShutterPanel` (daylight leaking through blinds), `GlassPanel` (caustics and a dispersive lens under the pointer). Every one is a `<Surface>`: a WebGL2 shader with live HTML inside.
+
+![The component library](docs/components.jpg)
+
+**html-in-canvas.** In Chrome with `chrome://flags/#canvas-draw-element` enabled, each widget's HTML is laid out inside its canvas and uploaded as a texture whenever it repaints, so the shader can bend and light the actual text and buttons, which stay focusable and clickable. Both the current API (`content="drawable"`, `texElementSubImage2D`) and the earlier one Chrome ships (`layoutsubtree`, `texElementImage2D`) are supported. In other browsers the same shaders render behind regular HTML, and without WebGL the widgets fall back to plain glass cards. Add `?gl=overlay` to the URL to compare. Animations pause off screen and slow down with *reduce motion*.
+
+```yaml
+web:
+  dashboard: true        # give the agent the casa_ui tools
+  entities: exposed      # or "all" to let the dashboard show every entity
+  # dashboardFile: ~/.local/state/casa/dashboard.json
+```
+
 ## Web control panel
 
-A small built-in web app (no extra dependencies, works offline on your LAN) to see what happens and to keep the assistant usable when a component misbehaves. Start it with `casa web`, with `casa voice --web`, or set `web.enabled: true` so `casa voice` (and the systemd service) always runs it.
+The classic panel lives at `/panel` (menu → *Diagnostics panel*). It is a small built-in web app (no extra dependencies, works offline on your LAN) to see what happens and to keep the assistant usable when a component misbehaves. Start it with `casa web`, with `casa voice --web`, or set `web.enabled: true` so `casa voice` (and the systemd service) always runs it.
 
 ```yaml
 web:
@@ -219,7 +256,7 @@ Notes:
 
 - Browsers only allow microphone recording on HTTPS or `localhost`. Over plain `http://<pi>:8765` the ● buttons are disabled; uploading an audio file and **Talk now** (device microphone) still work. For browser recording, put the panel behind an HTTPS reverse proxy (e.g. Caddy, or HA's NGINX add-on).
 - Without `web.token`, anyone on your network can control the assistant. With it, the panel asks for the password once and keeps an HttpOnly cookie; API clients can send `Authorization: Bearer <token>`.
-- Everything the panel does is also available as a JSON API (`/api/status`, `/api/chat`, `/api/tts`, `/api/stt`, `/api/voice/trigger`, …) with a Server-Sent Events stream at `/api/events`. POST requests need the header `X-Casa: 1`.
+- Everything the panel does is also available as a JSON API (`/api/status`, `/api/chat`, `/api/tts`, `/api/stt`, `/api/voice/trigger`, …) with a Server-Sent Events stream at `/api/events`. POST requests need the header `X-Casa: 1`. The web app adds `/api/agui`, `/api/live`, `/api/ha/history`, `/api/ha/service` and `/api/dashboard/remove`.
 
 ## Running it
 
@@ -255,11 +292,16 @@ await agent.close();
 
 ```bash
 npm run dev -- chat          # run from source with tsx
-npm run typecheck
+npm run typecheck            # server and web app
 npm test                     # vitest
+npm run build                # server (tsc) + web app (Vite → dist/web/app)
+npm run dev:ui               # web app with hot reload, API proxied to a running `casa web` (CASA_URL)
+npx tsx test/helpers/demo-server.ts   # the web app on a mock Home Assistant and a scripted agent
 ```
 
-The test suite replaces `claude` with `test/helpers/fake-claude.mjs`, a scripted stand-in that speaks the stream-json protocol, applies Claude Code's permission flags and makes real MCP calls to an in-process mock Home Assistant server (which also mimics the conversation and WebSocket APIs). No Claude login is needed. It covers the generated command line and MCP config, the process lifecycle (pre-start, follow-ups, timeouts, restarts with `--resume`), live context, the fast path and its policy check, tool calls, spoken confirmation, errors and timeouts, plus Wyoming STT/TTS, VAD, the voice state machine and the web panel API. The openWakeWord port is checked against scores from the Python reference on `test/fixtures/alexa_test.wav`. That test runs when the models are present (`casa download-models` with `alexa` listed, or `OWW_MODEL_DIR=/path`).
+The web app (`ui/`) is React + Vite with TanStack AI; its packages are dev dependencies, so the runtime install stays small and `dist/web/app` is plain static files.
+
+The test suite replaces `claude` with `test/helpers/fake-claude.mjs`, a scripted stand-in that speaks the stream-json protocol, applies Claude Code's permission flags and makes real MCP calls to an in-process mock Home Assistant server (which also mimics the conversation and WebSocket APIs). No Claude login is needed. It covers the generated command line and MCP config, the process lifecycle (pre-start, follow-ups, timeouts, restarts with `--resume`), live context, the fast path and its policy check, tool calls, spoken confirmation, errors and timeouts, plus Wyoming STT/TTS, VAD, the voice state machine and the web panel API. The dashboard tests drive `/api/agui` with TanStack AI's own `ChatClient`, check the AG-UI event sequence and the `/api/live` state sync, the `casa_ui` tools end to end, Assist exposure, and the service allow-list. The openWakeWord port is checked against scores from the Python reference on `test/fixtures/alexa_test.wav`. That test runs when the models are present (`casa download-models` with `alexa` listed, or `OWW_MODEL_DIR=/path`).
 
 ## License
 

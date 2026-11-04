@@ -1,17 +1,20 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
+import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HomeAgent } from "../agent/home-agent.js";
 import type { Config } from "../config/schema.js";
+import type { DashboardService } from "../dashboard/service.js";
 import type { McpManager } from "../mcp/manager.js";
 import { addLogSink, createLogger, getLogLevel, type LogLevel, setLogLevel } from "../util/log.js";
 import { Speaker } from "../voice/audio/devices.js";
 import { decodeWav, encodeWav, toMono16k } from "../voice/audio/wav.js";
 import { BusyError, type VoiceEvents, type VoicePipeline } from "../voice/pipeline.js";
 import { cleanForSpeech } from "../voice/tts.js";
+import { AguiRunner, LiveState } from "./agui.js";
 import { EventHub } from "./events.js";
 
 const log = createLogger("web");
@@ -26,6 +29,28 @@ export interface WebPanelOptions {
 	agent: HomeAgent;
 	mcp: McpManager;
 	pipeline: VoicePipeline;
+	/** The generative dashboard (casa_ui tools, live Home Assistant state). */
+	dashboard?: DashboardService;
+}
+
+const STATIC_TYPES: Record<string, string> = {
+	".js": "text/javascript; charset=utf-8",
+	".css": "text/css; charset=utf-8",
+	".html": "text/html; charset=utf-8",
+	".svg": "image/svg+xml",
+	".png": "image/png",
+	".woff2": "font/woff2",
+	".json": "application/json",
+	".webmanifest": "application/manifest+json",
+};
+
+/** The built web app (Vite output): next to this module in dist/, or dist/web/app when running from src/. */
+function findAppDir(): string | undefined {
+	for (const rel of ["./app/", "../../dist/web/app/"]) {
+		const dir = fileURLToPath(new URL(rel, import.meta.url));
+		if (existsSync(`${dir}index.html`)) return dir;
+	}
+	return undefined;
 }
 
 class HttpError extends Error {
@@ -93,6 +118,11 @@ export function panelUrls(host: string, port: number): string[] {
  */
 export class WebPanel {
 	readonly hub = new EventHub();
+	/** AG-UI shared state stream for the web app. */
+	readonly live: LiveState;
+	private readonly agui: AguiRunner;
+	private readonly dashboard?: DashboardService;
+	private readonly appDir = findAppDir();
 	private server?: Server;
 	private readonly config: Config;
 	private readonly agent: HomeAgent;
@@ -110,6 +140,12 @@ export class WebPanel {
 		this.agent = opts.agent;
 		this.mcp = opts.mcp;
 		this.pipeline = opts.pipeline;
+		this.dashboard = opts.dashboard;
+		this.live = new LiveState(opts.pipeline, opts.dashboard);
+		this.agui = new AguiRunner(opts.pipeline, () => {
+			this.agent.reset();
+			this.hub.publish("reset", {});
+		});
 		const token = this.config.web.token;
 		if (token) this.sessionValue = createHmac("sha256", token).update("casa-panel-session").digest("hex");
 		this.wire();
@@ -182,6 +218,7 @@ export class WebPanel {
 
 	async close(): Promise<void> {
 		for (const d of this.disposers.splice(0)) d();
+		this.live.close();
 		const server = this.server;
 		this.server = undefined;
 		if (!server) return;
@@ -250,7 +287,9 @@ export class WebPanel {
 		const url = new URL(req.url ?? "/", "http://panel");
 		const method = req.method ?? "GET";
 		try {
-			if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return this.serveUi(res);
+			if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return this.serveApp(res);
+			if (method === "GET" && (url.pathname === "/panel" || url.pathname === "/panel/")) return this.serveUi(res);
+			if (method === "GET" && url.pathname.startsWith("/assets/")) return this.serveAsset(url.pathname, res);
 			if (method === "GET" && url.pathname === "/favicon.ico") {
 				res.writeHead(204).end();
 				return;
@@ -271,8 +310,31 @@ export class WebPanel {
 		}
 	}
 
+	/** The web app; without a build of it (running from source), the classic panel. */
+	private serveApp(res: ServerResponse): void {
+		if (!this.appDir) return this.serveUi(res);
+		res.writeHead(200, {
+			"Content-Type": "text/html; charset=utf-8",
+			"Cache-Control": "no-cache",
+			"X-Frame-Options": "DENY",
+			"Referrer-Policy": "no-referrer",
+		});
+		res.end(readFileSync(`${this.appDir}index.html`));
+	}
+
+	private serveAsset(pathname: string, res: ServerResponse): void {
+		const dir = this.appDir;
+		if (!dir) throw new HttpError(404, "Not found");
+		const file = resolve(dir, `.${decodeURIComponent(pathname)}`);
+		if (!file.startsWith(resolve(dir) + sep) || !existsSync(file) || !statSync(file).isFile()) throw new HttpError(404, "Not found");
+		// Vite puts a content hash in every asset name, so they can be cached for good.
+		res.writeHead(200, { "Content-Type": STATIC_TYPES[extname(file)] ?? "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable" });
+		res.end(readFileSync(file));
+	}
+
+	/** The classic control panel (diagnostics: tests, tools, logs, settings). */
 	private serveUi(res: ServerResponse): void {
-		const html = readFileSync(fileURLToPath(new URL("./ui/index.html", import.meta.url)));
+		const html = readFileSync(fileURLToPath(new URL("./panel/index.html", import.meta.url)));
 		res.writeHead(200, {
 			"Content-Type": "text/html; charset=utf-8",
 			"Cache-Control": "no-cache",
@@ -302,6 +364,21 @@ export class WebPanel {
 				return this.json(res, 200, this.status());
 			case "GET /api/events":
 				return this.events(req, res);
+			case "GET /api/live":
+				return this.live.subscribe(req, res);
+			case "POST /api/agui":
+				return this.agui.run(await this.readJson(req), req, res);
+			case "GET /api/ha/history":
+				return this.json(res, 200, await this.history(url));
+			case "POST /api/ha/service":
+				return this.callService(req, res);
+			case "POST /api/dashboard/remove": {
+				const { id } = await this.readJson(req);
+				if (!this.dashboard) throw new HttpError(404, "The dashboard is off (web.dashboard)");
+				if (typeof id === "string") this.dashboard.store.remove([id]);
+				else this.dashboard.store.clear();
+				return this.json(res, 200, { ok: true });
+			}
 			case "GET /api/tools":
 				return this.json(res, 200, this.toolsInfo());
 			case "GET /api/config":
@@ -461,6 +538,34 @@ export class WebPanel {
 			this.hub.publish("tool", { ...event, phase: "end", isError: true, result: message });
 			return this.json(res, 200, { ok: false, result: message, ms: Date.now() - started });
 		}
+	}
+
+	/** Entities the dashboard shows, which are the only ones the browser may read history of or control. */
+	private shownEntity(id: unknown): string {
+		const live = this.dashboard?.live;
+		if (!live) throw new HttpError(404, "Home Assistant is not configured");
+		if (typeof id !== "string" || !this.dashboard!.store.entityIds().includes(id)) throw new HttpError(403, "That entity is not on the dashboard");
+		return id;
+	}
+
+	private async history(url: URL) {
+		const ids = (url.searchParams.get("entities") ?? "").split(",").filter(Boolean).map((id) => this.shownEntity(id));
+		const hours = Math.min(Math.max(Number(url.searchParams.get("hours")) || 24, 1), 24 * 7);
+		return { hours, series: await this.dashboard!.live!.history(ids, hours) };
+	}
+
+	/** A tap on a dashboard control: one service call on one shown entity, from a fixed allow-list. */
+	private async callService(req: IncomingMessage, res: ServerResponse): Promise<void> {
+		const { entity_id, service, data } = await this.readJson(req);
+		const id = this.shownEntity(entity_id);
+		if (typeof service !== "string") throw new HttpError(400, "service is required");
+		try {
+			await this.dashboard!.live!.callService(id, service, data && typeof data === "object" ? data : {});
+		} catch (err) {
+			throw new HttpError(400, (err as Error).message);
+		}
+		log.info(`Dashboard: ${service} on ${id}`);
+		return this.json(res, 200, { ok: true });
 	}
 
 	private async tts(req: IncomingMessage, res: ServerResponse): Promise<void> {
