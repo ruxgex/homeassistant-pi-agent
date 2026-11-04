@@ -102,16 +102,28 @@ void main() {
   if (u_reveal < 0.999) {
     float n = fbm(uv * vec2(u_size.x / u_size.y, 1.0) * 3.2 + 3.1) * 0.85 + (1.0 - uv.y) * 0.25;
     float t = u_reveal * 1.25 - 0.12;
-    float shown = smoothstep(t + 0.01, t - 0.01, n);
-    float band = smoothstep(t - 0.07, t, n) * (1.0 - smoothstep(t, t + 0.015, n));
-    // Sparks thrown off the burning edge.
-    vec2 g = floor(px / 5.0);
-    float h = hash12(g);
-    float spark = step(0.86, h) * band * (0.6 + 0.4 * sin(u_time * 30.0 + h * 50.0));
-    vec3 hot = mix(u_accent, vec3(1.0), 0.45);
+    // Signed distance to the edge in pixels (< 0 already shown), so the edge keeps the same
+    // thin width wherever the noise is flat instead of swelling into blobs.
+    float dpx = (n - t) / max(fwidth(n), 1e-4);
+    float shown = smoothstep(0.8, -0.8, dpx);
+    // A thin, barely lightened core; embers in the accent colour cooling on the side just
+    // revealed; a short halo ahead of the edge.
+    float core = exp(-abs(dpx) / 1.1);
+    // Embers use the noise distance: pixel distance is only reliable right at the edge.
+    float dn = n - t;
+    float embers = dn < 0.0 ? exp(dn / 0.035) : exp(-dpx / 2.5);
+    vec3 coreCol = mix(u_accent, vec3(1.0), 0.3);
+    vec3 emberCol = u_accent * mix(0.55, 1.0, exp(min(dn, 0.0) / 0.012));
+    // Round sparks drifting up off the edge.
+    vec2 sp = (px - vec2(0.0, u_time * 14.0)) / 7.0;
+    vec2 cell = floor(sp);
+    float hh = hash12(cell + 7.3);
+    float d = length((fract(sp) - 0.5 - (hash22(cell) - 0.5) * 0.6) * 7.0);
+    float flicker = 0.55 + 0.45 * sin(u_time * 22.0 + hh * 40.0);
+    float spark = smoothstep(1.3, 0.3, d) * step(0.84, hh) * exp(-abs(dpx - 4.0) / 7.0) * flicker;
     col *= shown;
-    col.rgb += hot * (band * 1.4 + spark * 2.0);
-    col.a = max(col.a, (band * 0.9 + spark) * mask);
+    col.rgb += emberCol * embers * 0.32 + coreCol * core * 0.8 + coreCol * spark * 0.75;
+    col.a = max(col.a, clamp(embers * 0.25 + core * 0.8 + spark * 0.7, 0.0, 1.0) * mask);
   }
   fragColor = col * mask;
 }
