@@ -24,8 +24,12 @@ export function moodWeights(mood: Mood): [number, number, number, number] {
 }
 
 const ENERGY: Record<Mood, number> = { idle: 0.25, listening: 0.8, thinking: 0.7, speaking: 0.9 };
+/** Backdrop pace per mood: barely changes, so a reply never sets the whole screen moving. */
+const AURORA_PACE: Record<Mood, number> = { idle: 0.03, listening: 0.034, thinking: 0.036, speaking: 0.035 };
+/** Orb swirl pace per mood. */
+const ORB_PACE: Record<Mood, number> = { idle: 1, listening: 1.4, thinking: 3, speaking: 1.6 };
 
-/** Full-screen aurora behind everything; its colours and pace follow the assistant. */
+/** Full-screen backdrop behind everything; it is tinted by the assistant's mood, gently. */
 export function Aurora({ mood = "idle", level = 0, ...rest }: CardProps & { mood?: Mood; level?: number }) {
 	return (
 		<Surface
@@ -36,12 +40,14 @@ export function Aurora({ mood = "idle", level = 0, ...rest }: CardProps & { mood
 			rim={0}
 			radius={0}
 			resolution={0.42}
+			easing={0.7}
+			phases={{ u_phase: AURORA_PACE[mood] }}
 			uniforms={{ u_mood: moodWeights(mood), u_energy: ENERGY[mood], u_level: level }}
 		/>
 	);
 }
 
-/** The assistant's presence: an iridescent orb that listens, thinks and speaks. */
+/** The assistant's presence: a warm, breathing orb that listens, thinks and speaks. */
 export function Orb({ mood = "idle", level = 0, ...rest }: CardProps & { mood?: Mood; level?: number }) {
 	return (
 		<Surface
@@ -51,6 +57,8 @@ export function Orb({ mood = "idle", level = 0, ...rest }: CardProps & { mood?: 
 			reveal={false}
 			rim={0}
 			radius={0}
+			easing={4}
+			phases={{ u_phase: ORB_PACE[mood] }}
 			uniforms={{ u_mood: moodWeights(mood), u_energy: ENERGY[mood], u_level: level }}
 		/>
 	);
@@ -110,8 +118,11 @@ export function NeonSpark({ data, ...rest }: CardProps & { data: number[] }) {
 	return <Surface {...rest} effect={NEON} uniforms={{ u_data: { vec: 4, data: packed.data }, u_n: packed.n, u_series: 1, u_draw: packed.n ? 1 : 0 }} snap={["u_n", "u_series"]} from={{ u_draw: 0 }} />;
 }
 
-/** Up to four neon series (`series[i]` normalised 0..1) with grid and pointer crosshair. */
-export function NeonChart({ series, colors, ...rest }: CardProps & { series: number[][]; colors: string[] }) {
+/**
+ * Up to four series (`series[i]` normalised 0..1) with grid and pointer crosshair. The plot fills
+ * the card below `top` CSS px (the height of the title and legend above it).
+ */
+export function NeonChart({ series, colors, top = 110, ...rest }: CardProps & { series: number[][]; colors: string[]; top?: number }) {
 	const packed = packSeries(series);
 	const cols = new Float32Array(16);
 	colors.slice(0, 4).forEach((c, i) => cols.set([...hexToRgb(c), 1], i * 4));
@@ -119,8 +130,8 @@ export function NeonChart({ series, colors, ...rest }: CardProps & { series: num
 		<Surface
 			{...rest}
 			effect={CHART}
-			uniforms={{ u_data: { vec: 4, data: packed.data }, u_n: packed.n, u_series: Math.min(series.length, 4), u_colors: { vec: 4, data: cols }, u_draw: packed.n ? 1 : 0 }}
-			snap={["u_n", "u_series"]}
+			uniforms={{ u_data: { vec: 4, data: packed.data }, u_n: packed.n, u_series: Math.min(series.length, 4), u_colors: { vec: 4, data: cols }, u_draw: packed.n ? 1 : 0, u_top: top }}
+			snap={["u_n", "u_series", "u_top"]}
 			from={{ u_draw: 0 }}
 		/>
 	);
@@ -202,13 +213,13 @@ export function GlassPanel({ lens = 1, ...rest }: CardProps & { lens?: number })
 }
 
 export const LIBRARY = [
-	{ name: "Aurora", about: "Full-screen domain-warped aurora; mood-driven palette and pace." },
-	{ name: "Orb", about: "Iridescent agent presence that listens, thinks and speaks." },
+	{ name: "Aurora", about: "Full-screen soft warm light; the mood tints it, gently." },
+	{ name: "Orb", about: "Warm agent presence that listens, thinks and speaks." },
 	{ name: "GlowPanel", about: "Volumetric light in real colours; lights the HTML inside." },
 	{ name: "FillPanel", about: "Liquid that floods the card when on; ripples on tap." },
 	{ name: "LiquidOrb", about: "Glass orb of liquid with caustics, bubbles, refraction." },
-	{ name: "NeonSpark", about: "Holographic figure over a self-drawing neon sparkline." },
-	{ name: "NeonChart", about: "Four neon series, grid and pointer crosshair." },
+	{ name: "NeonSpark", about: "A big figure over a self-drawing sparkline." },
+	{ name: "NeonChart", about: "Up to four series, grid and pointer crosshair." },
 	{ name: "ThermalRing", about: "Cold-to-hot ring with heat haze or frost on the HTML." },
 	{ name: "SkyPanel", about: "Live sky; rain beads on the glass and refracts the HTML." },
 	{ name: "WavePanel", about: "Light ribbons that move with the music." },
