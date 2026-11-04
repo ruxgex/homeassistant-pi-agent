@@ -1,0 +1,1116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Casa control panel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4 3 15h4v13h7v-8h4v8h7V15h4z' fill='%233b82f6'/%3E%3C/svg%3E">
+<style>
+:root {
+	--bg: #f4f5f7; --panel: #ffffff; --panel-2: #f8f9fb; --text: #1b1f24; --muted: #667085; --border: #e3e6ea;
+	--accent: #2563eb; --accent-text: #fff; --ok: #16a34a; --warn: #d97706; --err: #dc2626; --listen: #2563eb; --speak: #059669;
+	--bubble-user: #2563eb; --bubble-user-text: #fff; --bubble-bot: #eef1f5; --code: #f1f3f6;
+	--shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+	--radius: 12px;
+	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #0f1216; --panel: #171b21; --panel-2: #1c2128; --text: #e6e9ee; --muted: #8b95a5; --border: #2a313b;
+		--accent: #3b82f6; --bubble-bot: #222832; --code: #11151a; --shadow: none;
+		--ok: #22c55e; --warn: #f59e0b; --err: #f87171; --listen: #60a5fa; --speak: #34d399;
+	}
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+	border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 7px 12px; cursor: pointer;
+	display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.danger { color: var(--err); }
+button.danger:hover:not(:disabled) { border-color: var(--err); }
+button.small { padding: 3px 8px; font-size: 12px; }
+button.on { background: var(--warn); border-color: var(--warn); color: #fff; }
+input[type=text], input[type=password], select, textarea {
+	background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; outline: none; min-width: 0;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+textarea { resize: vertical; width: 100%; }
+pre, code { font-family: var(--mono); font-size: 12px; }
+pre { background: var(--code); border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow: auto; margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; }
+.muted { color: var(--muted); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; }
+.hidden { display: none !important; }
+
+header {
+	position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--border);
+	display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 16px; }
+.brand svg { width: 22px; height: 22px; fill: var(--accent); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); display: inline-block; flex: none; }
+.dot.ok { background: var(--ok); }
+.pill { border-radius: 999px; padding: 3px 12px; font-weight: 600; font-size: 13px; background: var(--panel-2); border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 6px; }
+.pill[data-state=listening] { background: var(--listen); color: #fff; border-color: transparent; animation: pulse 1.2s ease-in-out infinite; }
+.pill[data-state=thinking] { background: var(--warn); color: #fff; border-color: transparent; }
+.pill[data-state=speaking] { background: var(--speak); color: #fff; border-color: transparent; }
+@keyframes pulse { 50% { opacity: .7; } }
+.header-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+
+nav { display: flex; gap: 2px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--border); overflow-x: auto; }
+nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 10px 12px; color: var(--muted); }
+nav button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.badge { background: var(--err); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; min-width: 18px; text-align: center; }
+
+main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+.tab { display: none; }
+.tab.active { display: block; }
+.grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+.cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; }
+@media (max-width: 900px) {
+	.grid { grid-template-columns: 1fr; }
+	.live { height: calc(100dvh - 190px); min-height: 420px; }
+	header { padding: 8px 12px; gap: 8px; }
+	main { padding: 12px; }
+	#model { display: none; }
+}
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px; }
+.card > h2 { margin: 0 0 10px; font-size: 14px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.card > h2 .right { margin-left: auto; font-weight: 400; }
+.stack { display: grid; gap: 16px; }
+.field { display: grid; gap: 6px; margin-bottom: 10px; }
+.field label { font-size: 12px; color: var(--muted); }
+.result { margin-top: 8px; font-size: 13px; min-height: 1.4em; }
+.result.err { color: var(--err); }
+.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+/* Live timeline */
+.live { display: flex; flex-direction: column; height: calc(100vh - 140px); min-height: 480px; padding: 0; overflow: hidden; }
+#timeline { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.empty { margin: auto; text-align: center; color: var(--muted); max-width: 360px; }
+.msg { max-width: 82%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; }
+.msg.user { align-self: flex-end; background: var(--bubble-user); color: var(--bubble-user-text); border-bottom-right-radius: 4px; }
+.msg.bot { align-self: flex-start; background: var(--bubble-bot); border-bottom-left-radius: 4px; }
+.msg.bot.streaming::after { content: "▍"; animation: pulse 1s infinite; }
+.msg.bot.error { border: 1px solid var(--err); }
+.msg .meta { display: block; font-size: 11px; opacity: .7; margin-top: 3px; }
+.event { align-self: center; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; max-width: 95%; text-align: center; }
+.event.err { color: var(--err); }
+.event.wake { color: var(--listen); font-weight: 600; }
+.tool { align-self: flex-start; font-size: 12px; border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: 5px 9px; max-width: 90%; }
+.tool summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: center; }
+.tool summary::-webkit-details-marker { display: none; }
+.tool code { word-break: break-all; }
+.tool.err { border-color: var(--err); }
+.tool .status { font-weight: 700; }
+.spinner { width: 11px; height: 11px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.confirm { align-self: stretch; border: 2px solid var(--warn); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
+.confirm.done { border-color: var(--border); opacity: .8; }
+.confirm .title { font-weight: 650; margin-bottom: 4px; }
+.time { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.composer { border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 8px; background: var(--panel); }
+.composer textarea { min-height: 42px; max-height: 160px; resize: none; }
+.composer .row { flex-wrap: nowrap; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+
+/* Voice card */
+.ptt { width: 100%; justify-content: center; padding: 14px; font-size: 15px; font-weight: 650; border-radius: 10px; }
+.meter { position: relative; height: 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+.meter > .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ok); transition: width .1s linear; }
+.meter > .peak { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: .5; left: 0; }
+.meter > .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--err); }
+.meter.hot > .fill { background: var(--warn); }
+.score { display: grid; grid-template-columns: 110px 1fr 46px; gap: 8px; align-items: center; font-size: 12px; margin-top: 6px; }
+.score .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score .val { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+audio { width: 100%; height: 36px; margin-top: 8px; }
+.rec { color: var(--err); }
+.rec.recording { background: var(--err); color: #fff; border-color: var(--err); animation: pulse 1s infinite; }
+
+/* Tools */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+tr.tool-row { cursor: pointer; }
+tr.tool-row:hover td { background: var(--panel-2); }
+.tag { font-size: 11px; border-radius: 5px; padding: 1px 6px; font-weight: 600; white-space: nowrap; }
+.tag.allow { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.tag.confirm { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.tag.deny { background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }
+
+/* Logs */
+#logs { height: calc(100vh - 230px); min-height: 300px; overflow: auto; font-family: var(--mono); font-size: 12px; background: var(--code); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.log { white-space: pre-wrap; word-break: break-word; padding: 1px 0; }
+.log .lv { display: inline-block; width: 46px; font-weight: 700; }
+.log.debug { color: var(--muted); }
+.log.warn .lv { color: var(--warn); }
+.log.error { color: var(--err); }
+.log .sc { color: var(--accent); }
+
+#toasts { position: fixed; bottom: 16px; right: 16px; display: grid; gap: 8px; z-index: 50; max-width: min(420px, calc(100vw - 32px)); }
+.toast { background: var(--text); color: var(--bg); border-radius: 10px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.2); font-size: 13px; }
+.toast.err { background: var(--err); color: #fff; }
+
+#login { position: fixed; inset: 0; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(4px); }
+#login .card { width: min(360px, calc(100vw - 32px)); }
+</style>
+</head>
+<body>
+<header>
+	<div class="brand">
+		<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4 3 15h4v13h7v-8h4v8h7V15h4z"/></svg>
+		<span id="name">Casa</span>
+	</div>
+	<span class="dot" id="conn" title=""></span>
+	<span class="pill" id="state" data-state="idle">—</span>
+	<span class="muted" id="model" style="font-size:12px"></span>
+	<div class="header-actions">
+		<button id="muteBtn" data-i18n-title="muteTitle"><span id="muteLabel" data-i18n="mute">Mute wake word</span></button>
+		<button id="stopBtn" class="danger" data-i18n-title="stopTitle">■ <span data-i18n="stop">Stop</span></button>
+	</div>
+</header>
+<nav>
+	<button data-tab="live" class="active" data-i18n="tabLive">Live</button>
+	<button data-tab="test" data-i18n="tabTest">Test</button>
+	<button data-tab="tools" data-i18n="tabTools">Tools</button>
+	<button data-tab="logs"><span data-i18n="tabLogs">Logs</span> <span class="badge hidden" id="logBadge">0</span></button>
+	<button data-tab="settings" data-i18n="tabSettings">Settings</button>
+</nav>
+
+<main>
+	<!-- LIVE -->
+	<section class="tab active" id="tab-live">
+		<div class="grid">
+			<div class="card live">
+				<div id="timeline">
+					<div class="empty" id="emptyTimeline">
+						<p style="font-size:28px;margin:0">🏠</p>
+						<p data-i18n="emptyTimeline">Nothing yet. Say the wake word, press “Talk now” or type a request below.</p>
+					</div>
+				</div>
+				<form class="composer" id="chatForm">
+					<div class="row">
+						<textarea id="chatInput" rows="1" data-i18n-placeholder="chatPlaceholder" placeholder="Type a request, e.g. turn off the kitchen lights"></textarea>
+						<button type="button" class="rec" id="chatRec" data-i18n-title="recTitle">●</button>
+						<button type="submit" class="primary" id="chatSend" data-i18n="send">Send</button>
+					</div>
+					<div class="row">
+						<label class="check"><input type="checkbox" id="speakReply" checked> <span data-i18n="speakReply">Speak the reply on the device</span></label>
+						<span class="grow"></span>
+						<span class="hint" id="recHint" style="margin:0"></span>
+					</div>
+				</form>
+			</div>
+
+			<div class="stack">
+				<div class="card">
+					<h2><span data-i18n="voice">Voice</span><span class="right muted" id="wakeInfo"></span></h2>
+					<button class="ptt primary" id="pttBtn">🎙 <span data-i18n="talkNow">Talk now</span></button>
+					<div class="hint" id="pttHint" data-i18n="pttHint">Starts listening on the device microphone, as if the wake word had been heard.</div>
+					<div class="field" style="margin-top:14px">
+						<label><span data-i18n="micLevel">Microphone level</span> <span id="levelVal" class="muted"></span></label>
+						<div class="meter" id="levelMeter"><div class="fill"></div><div class="mark" id="levelMark" title=""></div></div>
+					</div>
+					<div class="field" style="margin-bottom:0">
+						<label data-i18n="wakeScores">Wake word scores</label>
+						<div id="scores"><span class="muted" style="font-size:12px" data-i18n="noWake">No wake word engine running.</span></div>
+					</div>
+				</div>
+
+				<div class="card">
+					<h2 data-i18n="lastUtterance">Last recording</h2>
+					<div class="muted" id="uttInfo" style="font-size:12px" data-i18n="noUtterance">Nothing recorded yet.</div>
+					<audio id="uttAudio" controls preload="none" class="hidden"></audio>
+					<div class="row" style="margin-top:8px">
+						<button class="small" id="uttRetranscribe" disabled data-i18n="retranscribe">Transcribe again</button>
+						<span class="result" id="uttResult" style="margin:0"></span>
+					</div>
+				</div>
+
+				<div class="card">
+					<h2 data-i18n="agent">Agent</h2>
+					<dl class="kv" id="agentKv"></dl>
+					<div class="row" style="margin-top:10px">
+						<input type="text" id="modelInput" list="modelList" class="grow" placeholder="provider/model">
+						<datalist id="modelList"></datalist>
+						<button id="modelBtn" data-i18n="switch">Switch</button>
+					</div>
+					<div class="row" style="margin-top:8px">
+						<button id="resetBtn" data-i18n="resetConv">New conversation</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- TEST -->
+	<section class="tab" id="tab-test">
+		<div class="cards">
+			<div class="card">
+				<h2>🔊 <span data-i18n="ttsTitle">Text-to-speech</span><span class="right muted" id="ttsProvider"></span></h2>
+				<div class="field">
+					<textarea id="ttsText" rows="3"></textarea>
+				</div>
+				<div class="row">
+					<button class="primary" id="ttsDevice" data-i18n="playDevice">Play on device</button>
+					<button id="ttsBrowser" data-i18n="playBrowser">Play here</button>
+				</div>
+				<div class="result" id="ttsResult"></div>
+				<audio id="ttsAudio" controls class="hidden"></audio>
+			</div>
+
+			<div class="card">
+				<h2>📝 <span data-i18n="sttTitle">Speech-to-text</span><span class="right muted" id="sttProvider"></span></h2>
+				<div class="row">
+					<button class="rec" id="sttRec">● <span data-i18n="record">Record</span></button>
+					<label class="row" style="gap:6px;cursor:pointer">
+						<button type="button" id="sttFileBtn" data-i18n="uploadFile">Upload audio file</button>
+						<input type="file" id="sttFile" accept="audio/*" class="hidden">
+					</label>
+				</div>
+				<div class="hint" id="sttHint" data-i18n="sttHint">Record from this browser or upload a file; it is transcribed by the configured STT without running the agent.</div>
+				<div class="result" id="sttResult"></div>
+				<audio id="sttAudio" controls class="hidden"></audio>
+				<div class="row" style="margin-top:8px">
+					<button class="small hidden" id="sttAsk" data-i18n="sendToAgent">Send to the agent</button>
+				</div>
+			</div>
+
+			<div class="card">
+				<h2>🔔 <span data-i18n="outputTitle">Audio output</span></h2>
+				<p class="muted" style="margin-top:0" data-i18n="outputHint">Plays a short chime on the device speaker to check the output device.</p>
+				<div class="row">
+					<button data-chime="wake" data-i18n="chimeWake">Wake chime</button>
+					<button data-chime="done" data-i18n="chimeDone">Done chime</button>
+					<button data-chime="error" data-i18n="chimeError">Error chime</button>
+				</div>
+				<div class="result" id="chimeResult"></div>
+			</div>
+
+			<div class="card">
+				<h2>👂 <span data-i18n="wakeTitle">Wake word</span><span class="right muted" id="wakeThreshold"></span></h2>
+				<p class="muted" style="margin-top:0" data-i18n="wakeHint">Say the wake word and watch the score. The red line is the threshold: raise it for fewer false triggers, lower it if it misses you.</p>
+				<div id="scores2"><span class="muted" style="font-size:12px" data-i18n="noWake">No wake word engine running.</span></div>
+				<div class="row" style="margin-top:10px">
+					<span class="muted" style="font-size:12px"><span data-i18n="detections">Detections</span>: <b id="wakeCount">0</b></span>
+					<span class="grow"></span>
+					<button class="small" id="wakeTestPtt" data-i18n="talkNow">Talk now</button>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- TOOLS -->
+	<section class="tab" id="tab-tools">
+		<div class="row" style="margin-bottom:12px">
+			<span class="muted" data-i18n="toolsHint">Tools the agent can use, per MCP server. Click a tool to run it manually.</span>
+			<span class="grow"></span>
+			<button id="reconnectBtn">↻ <span data-i18n="reconnect">Reconnect</span></button>
+		</div>
+		<div class="stack" id="servers"></div>
+	</section>
+
+	<!-- LOGS -->
+	<section class="tab" id="tab-logs">
+		<div class="row" style="margin-bottom:10px">
+			<input type="text" id="logFilter" class="grow" data-i18n-placeholder="filter" placeholder="Filter…">
+			<select id="logShow">
+				<option value="debug">debug+</option>
+				<option value="info" selected>info+</option>
+				<option value="warn">warn+</option>
+				<option value="error">error</option>
+			</select>
+			<label class="check"><input type="checkbox" id="logFollow" checked> <span data-i18n="follow">Follow</span></label>
+			<button class="small" id="logClear" data-i18n="clear">Clear</button>
+		</div>
+		<div id="logs"></div>
+		<div class="hint"><span data-i18n="serverLevel">Server log level</span>:
+			<select id="serverLevel" style="padding:2px 6px">
+				<option>debug</option><option>info</option><option>warn</option><option>error</option>
+			</select>
+			<span data-i18n="debugHint">(debug shows tool arguments and results)</span>
+		</div>
+	</section>
+
+	<!-- SETTINGS -->
+	<section class="tab" id="tab-settings">
+		<div class="cards">
+			<div class="card">
+				<h2 data-i18n="status">Status</h2>
+				<dl class="kv" id="statusKv"></dl>
+			</div>
+			<div class="card" style="grid-column: 1 / -1">
+				<h2><span data-i18n="config">Configuration</span> <span class="right muted" data-i18n="configHint">read-only, secrets hidden</span></h2>
+				<pre id="configPre" style="max-height:600px"></pre>
+			</div>
+		</div>
+	</section>
+</main>
+
+<div id="toasts"></div>
+
+<div id="login" class="hidden">
+	<form class="card" id="loginForm">
+		<h2 data-i18n="loginTitle">Password required</h2>
+		<p class="muted" style="margin-top:0" data-i18n="loginHint">Enter the panel password (web.token in config.yaml).</p>
+		<div class="row">
+			<input type="password" id="loginToken" class="grow" autocomplete="current-password">
+			<button class="primary" type="submit" data-i18n="login">Sign in</button>
+		</div>
+		<div class="result err" id="loginErr"></div>
+	</form>
+</div>
+
+<script>
+"use strict";
+// ── i18n ────────────────────────────────────────────────────────────────────
+const STRINGS = {
+	en: {
+		mute: "Mute wake word", unmute: "Wake word muted", muteTitle: "Ignore the wake word (push-to-talk still works)",
+		stop: "Stop", stopTitle: "Stop speaking, listening and the current request",
+		tabLive: "Live", tabTest: "Test", tabTools: "Tools", tabLogs: "Logs", tabSettings: "Settings",
+		emptyTimeline: "Nothing yet. Say the wake word, press “Talk now” or type a request below.",
+		chatPlaceholder: "Type a request, e.g. turn off the kitchen lights", send: "Send",
+		recTitle: "Record from this browser's microphone", speakReply: "Speak the reply on the device",
+		voice: "Voice", talkNow: "Talk now", pttHint: "Starts listening on the device microphone, as if the wake word had been heard.",
+		pttOff: "The device microphone is off (voice not running or not configured).",
+		micLevel: "Microphone level", wakeScores: "Wake word scores", noWake: "No wake word engine running.",
+		lastUtterance: "Last recording", noUtterance: "Nothing recorded yet.", retranscribe: "Transcribe again",
+		agent: "Agent", switch: "Switch", resetConv: "New conversation",
+		ttsTitle: "Text-to-speech", playDevice: "Play on device", playBrowser: "Play here", ttsSample: "Hello! This is a text-to-speech test.",
+		sttTitle: "Speech-to-text", record: "Record", stopRec: "Stop", uploadFile: "Upload audio file",
+		sttHint: "Record from this browser or upload a file; it is transcribed by the configured STT without running the agent.",
+		sendToAgent: "Send to the agent", outputTitle: "Audio output", outputHint: "Plays a short chime on the device speaker to check the output device.",
+		chimeWake: "Wake chime", chimeDone: "Done chime", chimeError: "Error chime",
+		wakeTitle: "Wake word", wakeHint: "Say the wake word and watch the score. The red line is the threshold: raise it for fewer false triggers, lower it if it misses you.",
+		detections: "Detections", toolsHint: "Tools the agent can use, per MCP server. Click a tool to run it manually.", reconnect: "Reconnect",
+		filter: "Filter…", follow: "Follow", clear: "Clear", serverLevel: "Server log level", debugHint: "(debug shows tool arguments and results)",
+		status: "Status", config: "Configuration", configHint: "read-only, secrets hidden",
+		loginTitle: "Password required", loginHint: "Enter the panel password (web.token in config.yaml).", login: "Sign in",
+		state_idle: "Idle", state_listening: "Listening", state_thinking: "Thinking", state_speaking: "Speaking",
+		connected: "Connected", disconnected: "Disconnected, reconnecting…",
+		wakeHeard: "Wake word", manualWake: "Push-to-talk", heard: "Heard", recorded: "Recorded", reset: "Conversation cleared",
+		confirmQ: "Allow this action?", approve: "Allow", decline: "Decline", approved: "Allowed", declined: "Declined",
+		by_panel: "from the panel", by_voice: "by voice", by_timeout: "timed out", by_cancelled: "cancelled",
+		busy: "The assistant is busy", noSecure: "The browser microphone needs HTTPS or localhost. Use file upload or “Talk now”.",
+		recording: "Recording… click again to stop", transcribing: "Transcribing…", synthesizing: "Synthesizing…",
+		empty: "(nothing recognized)", noAudio: "No audio returned", playedDevice: "Played on the device", ttsNone: "TTS is disabled (provider: none)",
+		run: "Run", args: "Arguments (JSON)", schema: "Input schema", denied: "This tool is denied by the policy and not offered to the model.",
+		model: "Model", models: "Configured models", tools: "Tools", language: "Language", version: "Version", uptime: "Uptime",
+		stt: "Speech-to-text", tts: "Text-to-speech", wakeEngine: "Wake word engine", mic: "Microphone", on: "on", off: "off",
+		mcp: "MCP servers", auth: "Password", none: "none", lvl: "Log level", copied: "Done",
+		src_voice: "voice", src_text: "typed", src_audio: "browser mic", allowed: "allowed", confirm: "confirm", deny: "denied",
+		noServers: "No MCP servers configured.", prompts: "prompt(s) in the system prompt",
+	},
+	it: {
+		mute: "Silenzia wake word", unmute: "Wake word silenziata", muteTitle: "Ignora la wake word (il push-to-talk funziona comunque)",
+		stop: "Stop", stopTitle: "Interrompi voce, ascolto e richiesta in corso",
+		tabLive: "Live", tabTest: "Test", tabTools: "Strumenti", tabLogs: "Log", tabSettings: "Impostazioni",
+		emptyTimeline: "Ancora niente. Pronuncia la wake word, premi “Parla ora” o scrivi una richiesta qui sotto.",
+		chatPlaceholder: "Scrivi una richiesta, es. spegni le luci della cucina", send: "Invia",
+		recTitle: "Registra dal microfono di questo browser", speakReply: "Pronuncia la risposta sul dispositivo",
+		voice: "Voce", talkNow: "Parla ora", pttHint: "Avvia l'ascolto sul microfono del dispositivo, come se avesse sentito la wake word.",
+		pttOff: "Il microfono del dispositivo è spento (voce non avviata o non configurata).",
+		micLevel: "Livello microfono", wakeScores: "Punteggi wake word", noWake: "Nessun motore wake word attivo.",
+		lastUtterance: "Ultima registrazione", noUtterance: "Ancora nessuna registrazione.", retranscribe: "Trascrivi di nuovo",
+		agent: "Agente", switch: "Cambia", resetConv: "Nuova conversazione",
+		ttsTitle: "Sintesi vocale (TTS)", playDevice: "Riproduci sul dispositivo", playBrowser: "Riproduci qui", ttsSample: "Ciao! Questa è una prova della sintesi vocale.",
+		sttTitle: "Riconoscimento vocale (STT)", record: "Registra", stopRec: "Ferma", uploadFile: "Carica file audio",
+		sttHint: "Registra da questo browser o carica un file: viene trascritto dallo STT configurato senza eseguire l'agente.",
+		sendToAgent: "Invia all'agente", outputTitle: "Uscita audio", outputHint: "Riproduce un breve suono sull'altoparlante del dispositivo per verificare l'uscita.",
+		chimeWake: "Suono attivazione", chimeDone: "Suono fine", chimeError: "Suono errore",
+		wakeTitle: "Wake word", wakeHint: "Pronuncia la wake word e guarda il punteggio. La linea rossa è la soglia: alzala per meno falsi positivi, abbassala se non ti sente.",
+		detections: "Rilevamenti", toolsHint: "Strumenti che l'agente può usare, per server MCP. Clicca uno strumento per eseguirlo a mano.", reconnect: "Riconnetti",
+		filter: "Filtra…", follow: "Segui", clear: "Pulisci", serverLevel: "Livello log del server", debugHint: "(debug mostra argomenti e risultati degli strumenti)",
+		status: "Stato", config: "Configurazione", configHint: "sola lettura, segreti nascosti",
+		loginTitle: "Password richiesta", loginHint: "Inserisci la password del pannello (web.token in config.yaml).", login: "Entra",
+		state_idle: "In attesa", state_listening: "In ascolto", state_thinking: "Sto pensando", state_speaking: "Sto parlando",
+		connected: "Connesso", disconnected: "Disconnesso, riconnessione…",
+		wakeHeard: "Wake word", manualWake: "Push-to-talk", heard: "Sentito", recorded: "Registrati", reset: "Conversazione azzerata",
+		confirmQ: "Consentire questa azione?", approve: "Consenti", decline: "Rifiuta", approved: "Consentito", declined: "Rifiutato",
+		by_panel: "dal pannello", by_voice: "a voce", by_timeout: "scaduto", by_cancelled: "annullato",
+		busy: "L'assistente è occupato", noSecure: "Il microfono del browser richiede HTTPS o localhost. Usa il caricamento file o “Parla ora”.",
+		recording: "Registrazione… clicca di nuovo per fermare", transcribing: "Trascrizione…", synthesizing: "Sintesi in corso…",
+		empty: "(niente di riconosciuto)", noAudio: "Nessun audio ricevuto", playedDevice: "Riprodotto sul dispositivo", ttsNone: "TTS disattivato (provider: none)",
+		run: "Esegui", args: "Argomenti (JSON)", schema: "Schema di input", denied: "Questo strumento è negato dalla policy e non viene offerto al modello.",
+		model: "Modello", models: "Modelli configurati", tools: "Strumenti", language: "Lingua", version: "Versione", uptime: "Attivo da",
+		stt: "Riconoscimento vocale", tts: "Sintesi vocale", wakeEngine: "Motore wake word", mic: "Microfono", on: "acceso", off: "spento",
+		mcp: "Server MCP", auth: "Password", none: "nessuna", lvl: "Livello log", copied: "Fatto",
+		src_voice: "voce", src_text: "scritto", src_audio: "microfono browser", allowed: "consentito", confirm: "conferma", deny: "negato",
+		noServers: "Nessun server MCP configurato.", prompts: "prompt nel system prompt",
+	},
+};
+const LANG = (navigator.language || "en").toLowerCase().startsWith("it") ? "it" : "en";
+const t = (k) => STRINGS[LANG][k] ?? STRINGS.en[k] ?? k;
+document.documentElement.lang = LANG;
+for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+for (const el of document.querySelectorAll("[data-i18n-placeholder]")) el.placeholder = t(el.dataset.i18nPlaceholder);
+for (const el of document.querySelectorAll("[data-i18n-title]")) el.title = t(el.dataset.i18nTitle);
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs = {}, ...children) {
+	const el = document.createElement(tag);
+	for (const [k, v] of Object.entries(attrs)) {
+		if (v === undefined || v === null || v === false) continue;
+		if (k === "class") el.className = v;
+		else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+		else el.setAttribute(k, v === true ? "" : v);
+	}
+	for (const c of children.flat()) if (c !== undefined && c !== null && c !== false) el.append(c instanceof Node ? c : String(c));
+	return el;
+}
+const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const short = (v, n = 140) => { const s = typeof v === "string" ? v : JSON.stringify(v ?? {}); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+function toast(msg, err = false) {
+	const el = h("div", { class: "toast" + (err ? " err" : "") }, msg);
+	$("toasts").append(el);
+	setTimeout(() => el.remove(), err ? 6000 : 3000);
+}
+function duration(ms) {
+	const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), hh = Math.floor((s % 86400) / 3600), mm = Math.floor((s % 3600) / 60);
+	return d ? `${d}d ${hh}h` : hh ? `${hh}h ${mm}m` : `${mm}m ${s % 60}s`;
+}
+
+async function api(path, { method = "GET", body, raw = false, headers = {} } = {}) {
+	const init = { method, headers: { ...headers }, credentials: "same-origin" };
+	if (method !== "GET") init.headers["X-Casa"] = "1";
+	if (body instanceof Blob) init.body = body;
+	else if (body !== undefined) { init.body = JSON.stringify(body); init.headers["Content-Type"] = "application/json"; }
+	const res = await fetch(path, init);
+	if (res.status === 401) { showLogin(); throw new Error(t("loginTitle")); }
+	if (raw && res.ok) return res;
+	const type = res.headers.get("content-type") || "";
+	const data = type.includes("json") ? await res.json() : await res.text();
+	if (!res.ok) {
+		const message = (data && data.error) || `HTTP ${res.status}`;
+		const err = new Error(res.status === 409 ? `${t("busy")}: ${message}` : message);
+		err.status = res.status;
+		throw err;
+	}
+	return data;
+}
+
+// ── state ───────────────────────────────────────────────────────────────────
+let status = null;
+let config = null;
+let es = null;
+let streamingBubble = null;
+const toolNodes = new Map();
+const confirmNodes = new Map();
+let wakeCount = 0;
+let lastTranscribed = null;
+
+// ── tabs ────────────────────────────────────────────────────────────────────
+function showTab(name) {
+	for (const b of document.querySelectorAll("nav button")) b.classList.toggle("active", b.dataset.tab === name);
+	for (const s of document.querySelectorAll(".tab")) s.classList.toggle("active", s.id === `tab-${name}`);
+	if (name === "logs") { unseenErrors = 0; updateLogBadge(); scrollLogs(); }
+	if (name === "tools") loadTools();
+	if (name === "settings") loadConfig();
+	try { localStorage.setItem("casa.tab", name); } catch {}
+}
+for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => showTab(b.dataset.tab));
+
+// ── status rendering ────────────────────────────────────────────────────────
+function renderStatus() {
+	if (!status) return;
+	$("name").textContent = status.name;
+	document.title = `${status.name} · panel`;
+	setState(status.state);
+	setMuted(status.muted);
+	$("model").textContent = status.model;
+	$("pttBtn").disabled = !status.micActive;
+	$("wakeTestPtt").disabled = !status.micActive;
+	$("pttHint").textContent = status.micActive ? (status.micError ? `⚠ ${status.micError}` : t("pttHint")) : t("pttOff");
+	$("pttHint").style.color = status.micError ? "var(--err)" : "";
+	$("muteBtn").disabled = !status.micActive;
+	$("wakeInfo").textContent = status.wakeWords.join(", ");
+	$("wakeThreshold").textContent = status.wakeWords.length ? `threshold ${status.wakeWord.threshold}` : "";
+	$("ttsProvider").textContent = status.tts;
+	$("sttProvider").textContent = status.stt ?? t("none");
+	$("serverLevel").value = status.logLevel;
+	const list = $("modelList");
+	list.replaceChildren(...status.models.map((m) => h("option", { value: m })));
+	renderScoresSkeleton();
+	const kv = (pairs) => pairs.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]);
+	$("agentKv").replaceChildren(...kv([
+		[t("model"), status.model],
+		[t("tools"), String(status.tools)],
+		[t("mcp"), status.mcp.length ? status.mcp.map((m) => `${m.connected ? "●" : "○"} ${m.name}`).join("  ") : t("none")],
+	]));
+	$("statusKv").replaceChildren(...kv([
+		[t("version"), status.version],
+		[t("uptime"), duration(Date.now() - status.startedAt)],
+		[t("language"), status.language],
+		[t("model"), status.model],
+		[t("models"), status.models.join(", ")],
+		[t("mic"), status.micActive ? t("on") : t("off")],
+		[t("wakeEngine"), `${status.wakeWord.engine} (${status.wakeWords.join(", ") || t("none")})`],
+		[t("stt"), status.stt ?? t("none")],
+		[t("tts"), status.tts],
+		[t("mcp"), status.mcp.map((m) => `${m.name}: ${m.connected ? `${m.tools} tools` : m.error || "not connected"}`).join("\n") || t("none")],
+		[t("auth"), status.auth ? t("on") : t("off")],
+		[t("lvl"), status.logLevel],
+	]));
+	updateRecAvailability();
+}
+function setState(state) {
+	const pill = $("state");
+	pill.dataset.state = state;
+	pill.textContent = t(`state_${state}`);
+	if (status) status.state = state;
+	$("chatSend").disabled = false;
+}
+function setMuted(muted) {
+	if (status) status.muted = muted;
+	$("muteBtn").classList.toggle("on", muted);
+	$("muteLabel").textContent = muted ? t("unmute") : t("mute");
+}
+async function refreshStatus() {
+	try { status = await api("/api/status"); renderStatus(); } catch {}
+}
+
+// ── timeline ────────────────────────────────────────────────────────────────
+const timeline = $("timeline");
+let follow = true;
+timeline.addEventListener("scroll", () => { follow = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 60; });
+function addItem(el, time) {
+	$("emptyTimeline")?.remove();
+	if (time) el.title = clock(time);
+	timeline.append(el);
+	while (timeline.children.length > 400) timeline.firstElementChild.remove();
+	if (follow) timeline.scrollTop = timeline.scrollHeight;
+	return el;
+}
+function eventLine(text, cls = "", time) {
+	return addItem(h("div", { class: `event ${cls}` }, h("span", { class: "time" }, clock(time ?? Date.now())), text), time);
+}
+function clearTimeline() {
+	timeline.replaceChildren();
+	toolNodes.clear();
+	confirmNodes.clear();
+	streamingBubble = null;
+}
+
+function onTool(e) {
+	const key = `${e.toolName}|${JSON.stringify(e.args ?? {})}`;
+	if (e.phase === "start") {
+		const sum = h("summary", {}, h("span", { class: "spinner" }), "⚙ ", h("b", {}, e.label || e.toolName), " ", h("code", {}, short(e.args, 120)),
+			e.source === "panel" ? h("span", { class: "muted" }, " (panel)") : null);
+		const node = addItem(h("details", { class: "tool" }, sum), e.time);
+		toolNodes.set(key, node);
+		return;
+	}
+	let node = toolNodes.get(key);
+	toolNodes.delete(key);
+	if (!node) node = addItem(h("details", { class: "tool" }, h("summary", {}, "⚙ ", h("b", {}, e.label || e.toolName), " ", h("code", {}, short(e.args, 120)))), e.time);
+	node.querySelector(".spinner")?.replaceWith(h("span", { class: "status", style: `color:var(${e.isError ? "--err" : "--ok"})` }, e.isError ? "✗" : "✓"));
+	if (e.isError) node.classList.add("err");
+	node.append(h("pre", {}, e.result || "(no output)"));
+}
+
+function onConfirm(c, time) {
+	const card = h("div", { class: "confirm" },
+		h("div", { class: "title" }, "⚠️ ", t("confirmQ")),
+		h("div", {}, h("b", {}, c.label), " ", h("code", {}, short(c.args, 300))),
+		h("div", { class: "row", style: "margin-top:8px" },
+			h("button", { class: "primary", onclick: () => answer(c.id, true) }, t("approve")),
+			h("button", { class: "danger", onclick: () => answer(c.id, false) }, t("decline")),
+			h("span", { class: "muted", style: "font-size:12px" }, c.server ? `MCP: ${c.server}` : ""),
+		));
+	confirmNodes.set(c.id, card);
+	addItem(card, time);
+}
+function onConfirmResolved(r) {
+	const card = confirmNodes.get(r.confirmId);
+	if (!card) return;
+	card.classList.add("done");
+	const row = card.querySelector(".row");
+	row.replaceChildren(h("b", { style: `color:var(${r.approved ? "--ok" : "--err"})` }, r.approved ? t("approved") : t("declined")), h("span", { class: "muted" }, ` (${t(`by_${r.by}`)})`));
+}
+async function answer(id, approve) {
+	try { await api(`/api/confirm/${id}`, { method: "POST", body: { approve } }); } catch (err) { toast(err.message, true); }
+}
+
+function handle(e, replay = false) {
+	switch (e.type) {
+		case "hello":
+			status = e.status;
+			renderStatus();
+			clearTimeline();
+			logEntries = [];
+			logBox.replaceChildren();
+			for (const ev of e.history) handle(ev, true);
+			if (!timeline.children.length) timeline.append(h("div", { class: "empty", id: "emptyTimeline" }, h("p", { style: "font-size:28px;margin:0" }, "🏠"), h("p", {}, t("emptyTimeline"))));
+			break;
+		case "state": setState(e.state); break;
+		case "muted": setMuted(e.muted); break;
+		case "wake":
+			eventLine(e.name === "manual" ? `🎙 ${t("manualWake")}` : `👂 ${t("wakeHeard")}: ${e.name}`, "wake", e.time);
+			if (!replay && e.name !== "manual") { wakeCount++; $("wakeCount").textContent = wakeCount; }
+			break;
+		case "utterance":
+			eventLine(`🎙 ${t("recorded")} ${e.durationSec.toFixed(1)} s (${e.reason})`, "", e.time);
+			if (!replay) loadUtterance(e);
+			break;
+		case "transcript": eventLine(`📝 ${t("heard")}: “${e.text}”`, "", e.time); break;
+		case "request": {
+			const src = { voice: "🎙", text: "⌨", audio: "🌐" }[e.source] ?? "";
+			addItem(h("div", { class: "msg user" }, e.text, h("span", { class: "meta" }, `${src} ${t(`src_${e.source}`)} · ${clock(e.time)}`)), e.time);
+			streamingBubble = null;
+			break;
+		}
+		case "delta":
+			if (!streamingBubble) streamingBubble = addItem(h("div", { class: "msg bot streaming" }), e.time);
+			streamingBubble.firstChild ? (streamingBubble.firstChild.textContent += e.text) : streamingBubble.append(document.createTextNode(e.text));
+			if (follow) timeline.scrollTop = timeline.scrollHeight;
+			break;
+		case "reply": {
+			const bubble = streamingBubble ?? addItem(h("div", { class: "msg bot" }), e.time);
+			streamingBubble = null;
+			bubble.classList.remove("streaming");
+			bubble.classList.toggle("error", !!e.error);
+			bubble.replaceChildren(e.text || "…", h("span", { class: "meta" }, [e.model, e.error ? `error: ${e.error}` : null, clock(e.time)].filter(Boolean).join(" · ")));
+			if (follow) timeline.scrollTop = timeline.scrollHeight;
+			break;
+		}
+		case "tool": onTool(e); break;
+		case "confirm": onConfirm(e.confirmation, e.time); break;
+		case "confirm-resolved": onConfirmResolved(e); break;
+		case "error": eventLine(`⚠ ${e.message}`, "err", e.time); if (!replay) refreshStatus(); break;
+		case "reset": eventLine(`↺ ${t("reset")}`, "", e.time); break;
+		case "log": addLog(e, replay); break;
+		case "level": setLevel(e.level); break;
+		case "scores": setScores(e.scores); break;
+	}
+}
+
+// ── events stream ───────────────────────────────────────────────────────────
+function connect() {
+	es?.close();
+	es = new EventSource("/api/events");
+	es.onopen = () => { $("conn").classList.add("ok"); $("conn").title = t("connected"); };
+	es.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch (err) { console.error(err); } };
+	es.onerror = async () => {
+		$("conn").classList.remove("ok");
+		$("conn").title = t("disconnected");
+		// EventSource can't see HTTP status codes: check whether we need to sign in.
+		try { const r = await fetch("/api/status", { credentials: "same-origin" }); if (r.status === 401) { es.close(); showLogin(); } } catch {}
+	};
+}
+
+// ── login ───────────────────────────────────────────────────────────────────
+function showLogin() { $("login").classList.remove("hidden"); $("loginToken").focus(); }
+$("loginForm").addEventListener("submit", async (ev) => {
+	ev.preventDefault();
+	$("loginErr").textContent = "";
+	try {
+		await api("/api/login", { method: "POST", body: { token: $("loginToken").value } });
+		$("login").classList.add("hidden");
+		$("loginToken").value = "";
+		connect();
+		loadConfig();
+	} catch (err) { $("loginErr").textContent = err.message; }
+});
+
+// ── voice controls ──────────────────────────────────────────────────────────
+async function trigger() {
+	try { await api("/api/voice/trigger", { method: "POST" }); } catch (err) { toast(err.message, true); }
+}
+$("pttBtn").addEventListener("click", trigger);
+$("wakeTestPtt").addEventListener("click", trigger);
+$("stopBtn").addEventListener("click", async () => { try { await api("/api/voice/cancel", { method: "POST" }); } catch (err) { toast(err.message, true); } });
+$("muteBtn").addEventListener("click", async () => {
+	try { const r = await api("/api/voice/mute", { method: "POST", body: { muted: !status?.muted } }); setMuted(r.muted); } catch (err) { toast(err.message, true); }
+});
+
+// mic level meter (log scale)
+const levelPct = (rms) => Math.max(0, Math.min(100, (Math.log10(Math.max(1, rms)) / 4.3) * 100));
+let levelPeak = 0, levelPeakAt = 0;
+function setLevel(rms) {
+	const meter = $("levelMeter");
+	const pct = levelPct(rms);
+	meter.querySelector(".fill").style.width = `${pct}%`;
+	const now = Date.now();
+	if (pct > levelPeak || now - levelPeakAt > 1500) { levelPeak = pct; levelPeakAt = now; }
+	let peak = meter.querySelector(".peak");
+	if (!peak) { peak = h("div", { class: "peak" }); meter.append(peak); }
+	peak.style.left = `${levelPeak}%`;
+	const min = config?.voice?.listen?.minEnergy;
+	meter.classList.toggle("hot", min !== undefined && rms >= min);
+	$("levelVal").textContent = `${rms}`;
+	clearTimeout(setLevel.timer);
+	setLevel.timer = setTimeout(() => { meter.querySelector(".fill").style.width = "0"; $("levelVal").textContent = ""; }, 1500);
+}
+function updateLevelMark() {
+	const min = config?.voice?.listen?.minEnergy;
+	const mark = $("levelMark");
+	if (min === undefined) { mark.classList.add("hidden"); return; }
+	mark.classList.remove("hidden");
+	mark.style.left = `${levelPct(min)}%`;
+	mark.title = `voice.listen.minEnergy = ${min}`;
+}
+
+// wake word score bars
+const scorePeaks = {};
+function renderScoresSkeleton() {
+	for (const id of ["scores", "scores2"]) {
+		const box = $(id);
+		if (!status.wakeWords.length) { box.replaceChildren(h("span", { class: "muted", style: "font-size:12px" }, t("noWake"))); continue; }
+		if (box.dataset.names === status.wakeWords.join()) continue;
+		box.dataset.names = status.wakeWords.join();
+		box.replaceChildren(...status.wakeWords.map((name) => h("div", { class: "score", "data-name": name },
+			h("span", { class: "name", title: name }, name),
+			h("div", { class: "meter" }, h("div", { class: "fill" }), h("div", { class: "peak" }), h("div", { class: "mark", style: `left:${status.wakeWord.threshold * 100}%`, title: "threshold" })),
+			h("span", { class: "val" }, "0.00"))));
+	}
+}
+function setScores(scores) {
+	const now = Date.now();
+	for (const [name, v] of Object.entries(scores)) {
+		const p = scorePeaks[name];
+		if (!p || v >= p.v || now - p.at > 2000) scorePeaks[name] = { v, at: now };
+		for (const row of document.querySelectorAll(`.score[data-name="${CSS.escape(name)}"]`)) {
+			const fill = row.querySelector(".fill");
+			fill.style.width = `${Math.min(100, v * 100)}%`;
+			fill.style.background = v >= (status?.wakeWord.threshold ?? 0.5) ? "var(--err)" : "var(--accent)";
+			row.querySelector(".peak").style.left = `${Math.min(100, scorePeaks[name].v * 100)}%`;
+			row.querySelector(".val").textContent = v.toFixed(2);
+		}
+	}
+}
+
+// last device recording
+function loadUtterance(u) {
+	const audio = $("uttAudio");
+	audio.src = `/api/voice/last-utterance.wav?t=${Date.now()}`;
+	audio.classList.remove("hidden");
+	$("uttInfo").textContent = `${u.durationSec.toFixed(1)} s · ${u.reason} · ${clock(Date.now())}`;
+	$("uttRetranscribe").disabled = !status?.stt;
+	$("uttResult").textContent = "";
+}
+$("uttRetranscribe").addEventListener("click", async () => {
+	const out = $("uttResult");
+	out.className = "result"; out.textContent = t("transcribing");
+	try {
+		const wav = await (await api("/api/voice/last-utterance.wav", { raw: true })).blob();
+		const r = await api("/api/stt", { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
+		out.textContent = `“${r.text || t("empty")}” · ${r.ms} ms`;
+	} catch (err) { out.className = "result err"; out.textContent = err.message; }
+});
+
+// ── agent ───────────────────────────────────────────────────────────────────
+$("modelBtn").addEventListener("click", async () => {
+	const model = $("modelInput").value.trim();
+	if (!model) return;
+	try { const r = await api("/api/agent/model", { method: "POST", body: { model } }); toast(`${t("model")}: ${r.model}`); refreshStatus(); }
+	catch (err) { toast(err.message, true); }
+});
+$("resetBtn").addEventListener("click", async () => { try { await api("/api/agent/reset", { method: "POST" }); } catch (err) { toast(err.message, true); } });
+
+// ── chat ────────────────────────────────────────────────────────────────────
+const chatInput = $("chatInput");
+chatInput.addEventListener("input", () => { chatInput.style.height = "auto"; chatInput.style.height = `${Math.min(160, chatInput.scrollHeight)}px`; });
+chatInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("chatForm").requestSubmit(); } });
+$("chatForm").addEventListener("submit", async (ev) => {
+	ev.preventDefault();
+	const text = chatInput.value.trim();
+	if (!text) return;
+	$("chatSend").disabled = true;
+	try {
+		follow = true;
+		const p = api("/api/chat", { method: "POST", body: { text, speak: $("speakReply").checked } });
+		chatInput.value = ""; chatInput.style.height = "auto";
+		await p;
+	} catch (err) { toast(err.message, true); if (!chatInput.value) chatInput.value = text; }
+	finally { $("chatSend").disabled = false; }
+});
+
+// ── browser audio capture ───────────────────────────────────────────────────
+function encodeWav(float32, rate) {
+	const buf = new ArrayBuffer(44 + float32.length * 2), v = new DataView(buf);
+	const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+	str(0, "RIFF"); v.setUint32(4, 36 + float32.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+	v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+	v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, float32.length * 2, true);
+	for (let i = 0; i < float32.length; i++) { const s = Math.max(-1, Math.min(1, float32[i])); v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+	return new Blob([buf], { type: "audio/wav" });
+}
+async function toWav16k(samples, rate) {
+	if (rate === 16000) return encodeWav(samples, 16000);
+	const length = Math.max(1, Math.ceil((samples.length * 16000) / rate));
+	const ctx = new OfflineAudioContext(1, length, 16000);
+	const buffer = ctx.createBuffer(1, samples.length, rate);
+	buffer.copyToChannel(samples, 0);
+	const src = ctx.createBufferSource();
+	src.buffer = buffer; src.connect(ctx.destination); src.start();
+	return encodeWav((await ctx.startRendering()).getChannelData(0), 16000);
+}
+async function fileToWav16k(file) {
+	const ctx = new (window.AudioContext || window.webkitAudioContext)();
+	try {
+		const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+		const mono = new Float32Array(decoded.length);
+		for (let c = 0; c < decoded.numberOfChannels; c++) {
+			const d = decoded.getChannelData(c);
+			for (let i = 0; i < d.length; i++) mono[i] += d[i] / decoded.numberOfChannels;
+		}
+		return toWav16k(mono, decoded.sampleRate);
+	} finally { ctx.close(); }
+}
+const canRecord = () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+class BrowserRecorder {
+	async start(onLevel) {
+		this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+		this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+		this.chunks = [];
+		const src = this.ctx.createMediaStreamSource(this.stream);
+		this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
+		this.proc.onaudioprocess = (e) => {
+			const d = e.inputBuffer.getChannelData(0);
+			this.chunks.push(new Float32Array(d));
+			if (onLevel) { let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; onLevel(Math.sqrt(s / d.length)); }
+		};
+		src.connect(this.proc);
+		this.proc.connect(this.ctx.destination);
+		this.started = Date.now();
+	}
+	async stop() {
+		this.proc.disconnect();
+		for (const tr of this.stream.getTracks()) tr.stop();
+		const rate = this.ctx.sampleRate;
+		await this.ctx.close();
+		const total = this.chunks.reduce((n, c) => n + c.length, 0);
+		const all = new Float32Array(total);
+		let o = 0;
+		for (const c of this.chunks) { all.set(c, o); o += c.length; }
+		return toWav16k(all, rate);
+	}
+}
+function updateRecAvailability() {
+	const ok = canRecord();
+	const sttOk = !!status?.stt;
+	for (const id of ["chatRec", "sttRec"]) $(id).disabled = !ok || !sttOk;
+	$("sttFileBtn").disabled = !sttOk;
+	$("recHint").textContent = ok ? "" : t("noSecure");
+	if (!ok) $("sttHint").textContent = `${t("sttHint")} ${t("noSecure")}`;
+}
+/** Toggle-to-record button. `onDone(wavBlob)` runs after the second click (or after 20 s). */
+function recordButton(btn, labelEl, onDone) {
+	let rec = null, timer = null;
+	const idle = btn.innerHTML;
+	const finish = async () => {
+		clearTimeout(timer);
+		const r = rec; rec = null;
+		btn.classList.remove("recording"); btn.innerHTML = idle;
+		try { await onDone(await r.stop()); } catch (err) { toast(err.message, true); }
+	};
+	btn.addEventListener("click", async () => {
+		if (rec) return finish();
+		try {
+			rec = new BrowserRecorder();
+			await rec.start();
+			btn.classList.add("recording");
+			btn.textContent = `■ ${t("stopRec")}`;
+			if (labelEl) labelEl.textContent = t("recording");
+			timer = setTimeout(finish, 20000);
+		} catch (err) { rec = null; toast(err.message, true); }
+	});
+}
+recordButton($("chatRec"), $("recHint"), async (wav) => {
+	$("recHint").textContent = t("transcribing");
+	try {
+		const r = await api(`/api/voice/utterance?speak=${$("speakReply").checked ? 1 : 0}`, { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
+		if (!r.transcript) toast(t("empty"));
+	} finally { $("recHint").textContent = ""; }
+});
+
+// ── tests ───────────────────────────────────────────────────────────────────
+$("ttsText").value = t("ttsSample");
+async function ttsTest(target) {
+	const out = $("ttsResult"), text = $("ttsText").value;
+	out.className = "result"; out.textContent = t("synthesizing");
+	try {
+		if (target === "device") {
+			const r = await api("/api/tts", { method: "POST", body: { text, target } });
+			out.textContent = `${t("playedDevice")} · ${r.ms} ms`;
+			return;
+		}
+		const res = await api("/api/tts", { method: "POST", body: { text, target }, raw: true });
+		if ((res.headers.get("content-type") || "").includes("json")) {
+			const r = await res.json();
+			out.textContent = r.played === "device" ? `${t("playedDevice")} · ${r.ms} ms` : r.played === "none" ? t("ttsNone") : t("noAudio");
+			return;
+		}
+		const blob = await res.blob();
+		const audio = $("ttsAudio");
+		audio.src = URL.createObjectURL(blob);
+		audio.classList.remove("hidden");
+		audio.play().catch(() => {});
+		out.textContent = `${blob.type} · ${(blob.size / 1024).toFixed(0)} KB · ${res.headers.get("x-casa-ms")} ms`;
+	} catch (err) { out.className = "result err"; out.textContent = err.message; }
+}
+$("ttsDevice").addEventListener("click", () => ttsTest("device"));
+$("ttsBrowser").addEventListener("click", () => ttsTest("browser"));
+
+async function sttTest(wav) {
+	const out = $("sttResult");
+	const audio = $("sttAudio");
+	audio.src = URL.createObjectURL(wav);
+	audio.classList.remove("hidden");
+	out.className = "result"; out.textContent = t("transcribing");
+	$("sttAsk").classList.add("hidden");
+	try {
+		const r = await api("/api/stt", { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
+		out.textContent = `“${r.text || t("empty")}” · ${r.durationSec.toFixed(1)} s audio · ${r.ms} ms`;
+		lastTranscribed = r.text;
+		$("sttAsk").classList.toggle("hidden", !r.text);
+	} catch (err) { out.className = "result err"; out.textContent = err.message; }
+}
+recordButton($("sttRec"), null, sttTest);
+$("sttFileBtn").addEventListener("click", () => $("sttFile").click());
+$("sttFile").addEventListener("change", async () => {
+	const file = $("sttFile").files[0];
+	$("sttFile").value = "";
+	if (!file) return;
+	try { await sttTest(await fileToWav16k(file)); } catch (err) { $("sttResult").className = "result err"; $("sttResult").textContent = err.message; }
+});
+$("sttAsk").addEventListener("click", () => {
+	if (!lastTranscribed) return;
+	chatInput.value = lastTranscribed;
+	showTab("live");
+	$("chatForm").requestSubmit();
+});
+for (const b of document.querySelectorAll("[data-chime]")) {
+	b.addEventListener("click", async () => {
+		const out = $("chimeResult");
+		out.className = "result"; out.textContent = "…";
+		try { await api("/api/chime", { method: "POST", body: { kind: b.dataset.chime } }); out.textContent = `✓ ${t("playedDevice")}`; }
+		catch (err) { out.className = "result err"; out.textContent = err.message; }
+	});
+}
+
+// ── tools ───────────────────────────────────────────────────────────────────
+function skeletonArgs(schema) {
+	const out = {};
+	for (const name of schema?.required ?? []) {
+		const p = schema.properties?.[name] ?? {};
+		out[name] = p.type === "array" ? [] : p.type === "number" || p.type === "integer" ? 0 : p.type === "boolean" ? false : p.type === "object" ? {} : "";
+	}
+	return out;
+}
+function renderServers(servers) {
+	const box = $("servers");
+	if (!servers.length) { box.replaceChildren(h("div", { class: "card muted" }, t("noServers"))); return; }
+	box.replaceChildren(...servers.map((s) => {
+		const rows = [];
+		for (const tool of s.tools) {
+			const detail = h("tr", { class: "hidden" }, h("td", { colspan: 3 }, toolRunner(tool)));
+			rows.push(h("tr", { class: "tool-row", onclick: () => detail.classList.toggle("hidden") },
+				h("td", {}, h("span", { class: `tag ${tool.decision}` }, t(tool.decision === "allow" ? "allowed" : tool.decision))),
+				h("td", {}, h("code", {}, tool.exposedName ?? tool.name)),
+				h("td", { class: "muted" }, tool.description)), detail);
+		}
+		return h("div", { class: "card" },
+			h("h2", {}, h("span", { class: `dot ${s.connected ? "ok" : ""}` }), s.name,
+				h("span", { class: "right muted" }, s.connected ? `${s.tools.length} ${t("tools").toLowerCase()}${s.prompts ? ` · ${s.prompts} ${t("prompts")}` : ""}` : s.error || "not connected")),
+			s.tools.length ? h("table", {}, h("tbody", {}, rows)) : null);
+	}));
+}
+function toolRunner(tool) {
+	if (tool.decision === "deny") return h("div", { class: "muted" }, t("denied"));
+	const args = h("textarea", { rows: 3, spellcheck: "false", style: "font-family:var(--mono);font-size:12px" });
+	args.value = JSON.stringify(skeletonArgs(tool.inputSchema), null, 1);
+	const out = h("pre", { class: "hidden" });
+	const run = h("button", { class: "primary small", onclick: async () => {
+		let parsed;
+		try { parsed = JSON.parse(args.value || "{}"); } catch (err) { toast(`JSON: ${err.message}`, true); return; }
+		run.disabled = true;
+		try {
+			const r = await api("/api/tools/call", { method: "POST", body: { name: tool.exposedName, args: parsed } });
+			out.classList.remove("hidden");
+			out.style.color = r.ok ? "" : "var(--err)";
+			out.textContent = `${r.ok ? "✓" : "✗"} ${r.ms} ms\n${r.result}`;
+		} catch (err) { toast(err.message, true); }
+		finally { run.disabled = false; }
+	} }, `▶ ${t("run")}`);
+	return h("div", { class: "field", style: "margin:0" },
+		h("label", {}, t("args")), args,
+		h("div", { class: "row" }, run, tool.decision === "confirm" ? h("span", { class: "tag confirm" }, t("confirm")) : null),
+		h("details", {}, h("summary", { class: "muted", style: "font-size:12px;cursor:pointer" }, t("schema")), h("pre", {}, JSON.stringify(tool.inputSchema, null, 2))),
+		out);
+}
+async function loadTools() {
+	try { renderServers(await api("/api/tools")); } catch (err) { toast(err.message, true); }
+}
+$("reconnectBtn").addEventListener("click", async () => {
+	$("reconnectBtn").disabled = true;
+	try { renderServers(await api("/api/mcp/reconnect", { method: "POST" })); refreshStatus(); }
+	catch (err) { toast(err.message, true); }
+	finally { $("reconnectBtn").disabled = false; }
+});
+
+// ── logs ────────────────────────────────────────────────────────────────────
+const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
+const logBox = $("logs");
+let logEntries = [];
+let unseenErrors = 0;
+function logVisible(e) {
+	const min = LEVELS[$("logShow").value];
+	const q = $("logFilter").value.toLowerCase();
+	return LEVELS[e.level] >= min && (!q || `${e.scope} ${e.message}`.toLowerCase().includes(q));
+}
+function logNode(e) {
+	return h("div", { class: `log ${e.level}` }, h("span", { class: "time" }, clock(e.time)), " ", h("span", { class: "lv" }, e.level.toUpperCase()), h("span", { class: "sc" }, `[${e.scope}]`), " ", e.message);
+}
+function addLog(e, replay) {
+	logEntries.push(e);
+	if (logEntries.length > 3000) logEntries = logEntries.slice(-2500);
+	if (e.level === "error" && !replay && !$("tab-logs").classList.contains("active")) { unseenErrors++; updateLogBadge(); }
+	if (!logVisible(e)) return;
+	logBox.append(logNode(e));
+	while (logBox.children.length > 2500) logBox.firstElementChild.remove();
+	scrollLogs();
+}
+function rerenderLogs() { logBox.replaceChildren(...logEntries.filter(logVisible).slice(-2500).map(logNode)); scrollLogs(); }
+function scrollLogs() { if ($("logFollow").checked) logBox.scrollTop = logBox.scrollHeight; }
+function updateLogBadge() { $("logBadge").textContent = unseenErrors; $("logBadge").classList.toggle("hidden", !unseenErrors); }
+$("logShow").addEventListener("change", rerenderLogs);
+$("logFilter").addEventListener("input", rerenderLogs);
+$("logClear").addEventListener("click", () => { logEntries = []; logBox.replaceChildren(); });
+$("serverLevel").addEventListener("change", async () => {
+	try { await api("/api/log-level", { method: "POST", body: { level: $("serverLevel").value } }); toast(`${t("lvl")}: ${$("serverLevel").value}`); refreshStatus(); }
+	catch (err) { toast(err.message, true); }
+});
+
+// ── settings ────────────────────────────────────────────────────────────────
+async function loadConfig() {
+	try {
+		config = await api("/api/config");
+		$("configPre").textContent = JSON.stringify(config, null, 2);
+		updateLevelMark();
+	} catch {}
+}
+
+// ── boot ────────────────────────────────────────────────────────────────────
+updateRecAvailability();
+connect();
+loadConfig();
+setInterval(() => { if (status && $("tab-settings").classList.contains("active")) renderStatus(); }, 10000);
+try { const tab = localStorage.getItem("casa.tab"); if (tab && $(`tab-${tab}`)) showTab(tab); } catch {}
+</script>
+</body>
+</html>

@@ -99,6 +99,7 @@ export class OpenWakeWord implements WakeWordDetector {
 	private initialFeatures: Float32Array[] = [];
 	private pending = new Int16Array(0);
 	private cooldownFrames = 0;
+	onScores?: (scores: Record<string, number>) => void;
 
 	private constructor(
 		private readonly ort: Ort,
@@ -228,6 +229,7 @@ export class OpenWakeWord implements WakeWordDetector {
 		let detection: WakeDetection | undefined;
 		for (; offset + OWW_FRAME_SAMPLES <= all.length; offset += OWW_FRAME_SAMPLES) {
 			const scores = await this.scoreFrame(all.subarray(offset, offset + OWW_FRAME_SAMPLES));
+			this.onScores?.(scores);
 			if (this.cooldownFrames > 0) {
 				this.cooldownFrames--;
 				continue;

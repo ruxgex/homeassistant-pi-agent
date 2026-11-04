@@ -208,6 +208,16 @@ export const VoiceSchema = Type.Object(
 	{ additionalProperties: false, default: {} },
 );
 
+export const WebSchema = Type.Object(
+	{
+		enabled: Type.Boolean({ default: false, description: "Start the web control panel together with `casa voice`" }),
+		host: Type.String({ default: "0.0.0.0", description: "Address to listen on; 0.0.0.0 makes the panel reachable from the network" }),
+		port: Type.Integer({ minimum: 0, maximum: 65535, default: 8765 }),
+		token: Type.Optional(Type.String({ description: "Password required to open the panel (strongly recommended on shared networks)" })),
+	},
+	{ additionalProperties: false, default: {} },
+);
+
 export const ConfigSchema = Type.Object(
 	{
 		language: Type.String({ default: "en", description: "BCP-47 language code used for replies, STT and TTS" }),
@@ -216,6 +226,7 @@ export const ConfigSchema = Type.Object(
 		agent: AgentSchema,
 		mcpServers: Type.Record(Type.String(), McpServerSchema, { default: {} }),
 		voice: VoiceSchema,
+		web: WebSchema,
 	},
 	{ additionalProperties: false },
 );
@@ -230,4 +241,5 @@ export type ListenConfig = Static<typeof ListenSchema>;
 export type SttConfig = Static<typeof SttSchema>;
 export type TtsConfig = Static<typeof TtsSchema>;
 export type VoiceConfig = Static<typeof VoiceSchema>;
+export type WebConfig = Static<typeof WebSchema>;
 export type Config = Static<typeof ConfigSchema>;

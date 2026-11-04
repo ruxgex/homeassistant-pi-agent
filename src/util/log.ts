@@ -12,6 +12,21 @@ export function getLogLevel(): LogLevel {
 	return current;
 }
 
+export interface LogEntry {
+	time: number;
+	level: Exclude<LogLevel, "silent">;
+	scope: string;
+	message: string;
+}
+
+const sinks = new Set<(entry: LogEntry) => void>();
+
+/** Receive every log line that passes the current level (used by the web panel). Returns an unsubscribe function. */
+export function addLogSink(sink: (entry: LogEntry) => void): () => void {
+	sinks.add(sink);
+	return () => sinks.delete(sink);
+}
+
 export interface Logger {
 	debug(...args: unknown[]): void;
 	info(...args: unknown[]): void;
@@ -25,11 +40,20 @@ export interface Logger {
  * (useful when piping `casa ask` output into other tools).
  */
 export function createLogger(scope: string): Logger {
-	const write = (level: LogLevel, args: unknown[]) => {
+	const write = (level: LogEntry["level"], args: unknown[]) => {
 		if (ORDER[level] < ORDER[current]) return;
-		const time = new Date().toISOString().slice(11, 23);
+		const now = Date.now();
+		const time = new Date(now).toISOString().slice(11, 23);
 		const parts = args.map((a) => (a instanceof Error ? (a.stack ?? a.message) : typeof a === "string" ? a : JSON.stringify(a)));
-		process.stderr.write(`${time} ${level.toUpperCase().padEnd(5)} [${scope}] ${parts.join(" ")}\n`);
+		const message = parts.join(" ");
+		process.stderr.write(`${time} ${level.toUpperCase().padEnd(5)} [${scope}] ${message}\n`);
+		for (const sink of sinks) {
+			try {
+				sink({ time: now, level, scope, message });
+			} catch {
+				// A broken sink must never break logging.
+			}
+		}
 	};
 	return {
 		debug: (...a) => write("debug", a),

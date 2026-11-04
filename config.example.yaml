@@ -126,3 +126,14 @@ voice:
 
   followUp: true # reopen the mic without the wake word when the agent asks a question
   bargeIn: true # say the wake word to interrupt a reply
+
+# ── Web control panel ───────────────────────────────────────────────────────
+# A browser dashboard to watch what the assistant does (state, transcripts, tool calls, logs),
+# talk to it by text or push-to-talk when the wake word fails, approve confirmations,
+# and test STT, TTS, the speaker and the wake word one by one.
+# `casa web` always starts it; `casa voice` starts it when enabled here (or with --web).
+web:
+  enabled: false
+  host: 0.0.0.0 # reachable from your network; use 127.0.0.1 for this machine only
+  port: 8765
+  # token: ${CASA_WEB_TOKEN} # password for the panel (recommended)
