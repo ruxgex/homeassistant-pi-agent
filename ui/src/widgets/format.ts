@@ -14,6 +14,25 @@ export function fmtNumber(n: number | undefined, decimals?: number): string {
 	return n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 });
 }
 
+/** Home Assistant weather conditions in words. */
+export const WEATHER_WORDS: Record<string, string> = {
+	sunny: "Sunny",
+	"clear-night": "Clear",
+	partlycloudy: "Partly cloudy",
+	cloudy: "Cloudy",
+	fog: "Fog",
+	rainy: "Rain",
+	pouring: "Pouring",
+	lightning: "Thunder",
+	"lightning-rainy": "Thunderstorm",
+	snowy: "Snow",
+	"snowy-rainy": "Sleet",
+	hail: "Hail",
+	windy: "Windy",
+	"windy-variant": "Windy",
+	exceptional: "Exceptional",
+};
+
 const STATE_WORDS: Record<string, string> = {
 	on: "On",
 	off: "Off",
@@ -67,6 +86,7 @@ export function fmtState(s: EntityState | undefined): string {
 	if (n !== undefined && s.entity_id.split(".")[0] !== "input_select") return `${fmtNumber(n)}${s.unit ? ` ${s.unit}` : ""}`;
 	if (s.entity_id.startsWith("scene.") || s.entity_id.startsWith("button.")) return "";
 	if (/^\d{4}-\d\d-\d\dT/.test(s.state)) return new Date(s.state).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+	if (s.entity_id.startsWith("weather.") && WEATHER_WORDS[s.state]) return WEATHER_WORDS[s.state];
 	return STATE_WORDS[s.state] ?? s.state.replace(/_/g, " ");
 }
 

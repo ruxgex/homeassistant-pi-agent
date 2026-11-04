@@ -142,3 +142,4 @@ web:
   # token: ${CASA_WEB_TOKEN} # password for the panel (recommended)
   dashboard: true # the agent can build live WebGL dashboards in the web app
   entities: exposed # dashboard sees entities exposed to Assist; "all" shows every entity
+  weather: auto # the weather outside sets the whole app's atmosphere: auto, off, or e.g. weather.forecast_home

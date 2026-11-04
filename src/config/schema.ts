@@ -215,6 +215,11 @@ export const WebSchema = Type.Object(
 			default: "exposed",
 			description: "Entities the dashboard may show: the ones exposed to Assist, or all of them",
 		}),
+		weather: Type.String({
+			default: "auto",
+			description:
+				'Weather entity whose conditions set the whole web app\'s atmosphere (daylight, clouds, rain on the glass, snow, fog, lightning): "auto" picks the first weather entity, "off" turns it off. Only the condition, temperature, humidity, wind and whether the sun is up reach the browser.',
+		}),
 		dashboardFile: Type.Optional(Type.String({ description: "Where the dashboard is saved (default $XDG_STATE_HOME/casa/dashboard.json)" })),
 	},
 	{ additionalProperties: false, default: {} },

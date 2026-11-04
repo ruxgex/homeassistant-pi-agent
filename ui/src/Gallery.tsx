@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Aurora, HTML_MODE, LIBRARY, type Mood, Orb } from "./components";
+import { Aurora, HTML_MODE, LIBRARY, type Mood, Orb, skyFor } from "./components";
 import { type EntityState, getLiveEntity as liveEntity, type LiveSnapshot, setDemoEntity, setDemoSnapshot, useLive, type Widget } from "./live";
 import { Dashboard } from "./widgets/Dashboard";
 
@@ -68,12 +68,14 @@ const SNAPSHOT: LiveSnapshot = {
 	voice: { state: "idle", muted: false },
 	confirmations: [],
 	ha: { configured: true, connected: true },
+	ambient: { condition: "rainy", temperature: 11.4, temperatureUnit: "°C", humidity: 82, windSpeed: 14, windSpeedUnit: "km/h" },
 };
 
 const MOODS: Mood[] = ["idle", "listening", "thinking", "speaking"];
 const SKIES: Record<string, string> = {
 	sunny: "Sunny",
 	partlycloudy: "Partly cloudy",
+	cloudy: "Overcast",
 	rainy: "Rain",
 	snowy: "Snow",
 	fog: "Fog",
@@ -124,7 +126,8 @@ export function Gallery() {
 
 	return (
 		<div className="app has-widgets gallery">
-			<Aurora className="backdrop" mood={mood} />
+			{/* The weather picked here is the whole screen's, as in the app. */}
+			<Aurora className="backdrop" mood={mood} sky={skyFor(weather, weather !== "clear-night")} />
 			<header className="top">
 				<div className="brand">
 					<h1>Component library</h1>

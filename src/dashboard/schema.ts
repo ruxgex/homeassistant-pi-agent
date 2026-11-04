@@ -26,7 +26,7 @@ export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
 	stat: { domains: ["sensor", "number", "input_number"], max: 1, numeric: true, size: "m", about: "Big holographic number with a neon sparkline. props: hours (default 24), decimals." },
 	chart: { domains: ["sensor", "number", "input_number"], max: 4, numeric: true, size: "l", about: "Neon line chart of up to 4 numeric sensors. props: hours (default 24)." },
 	climate: { domains: ["climate"], max: 1, size: "m", about: "Thermostat dial with heat haze; +/- changes the set point." },
-	weather: { domains: ["weather"], max: 1, size: "m", about: "Live sky (sun, clouds, rain, snow, night) with the current conditions." },
+	weather: { domains: ["weather"], max: 1, size: "m", about: "Live sky with temperature, humidity and wind. The whole screen already shows the weather outside (light, rain on the glass, snow, fog), so add this only when asked for weather details." },
 	media: { domains: ["media_player"], max: 1, size: "m", about: "Now playing with a live waveform and transport controls." },
 	cover: { domains: ["cover"], max: 4, size: "s", about: "Blinds and shutters drawn at their position; drag to move." },
 	entities: { domains: [], max: 12, size: "m", about: "A compact glass list of any entities and their states." },

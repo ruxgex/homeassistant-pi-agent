@@ -35,9 +35,22 @@ export interface Confirmation {
 	expiresAt: number;
 }
 
+/** The weather outside (see src/web/agui.ts): it sets the atmosphere of the whole app. */
+export interface Ambient {
+	condition?: string;
+	/** Whether the sun is up; absent when Home Assistant has no sun entity. */
+	day?: boolean;
+	temperature?: number;
+	temperatureUnit?: string;
+	humidity?: number;
+	windSpeed?: number;
+	windSpeedUnit?: string;
+}
+
 export interface LiveSnapshot {
 	dashboard: { title: string; subtitle?: string; widgets: Widget[]; updatedAt: number };
 	entities: Record<string, EntityState>;
+	ambient?: Ambient | null;
 	voice: { state: "idle" | "listening" | "thinking" | "speaking"; muted: boolean };
 	confirmations: Confirmation[];
 	ha: { configured: boolean; connected: boolean; error?: string };

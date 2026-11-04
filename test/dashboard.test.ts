@@ -42,6 +42,8 @@ beforeEach(() => {
 	ha.serviceCalls.length = 0;
 	ha.states["light.kitchen"].state = "on";
 	ha.states["sensor.living_temperature"].state = "21.5";
+	ha.states["weather.forecast_home"].state = "rainy";
+	ha.states["sun.sun"].state = "above_horizon";
 });
 afterEach(() => {
 	delete process.env.FAKE_CLAUDE_PLAN_FILE;
@@ -270,6 +272,32 @@ describe("generative dashboard over AG-UI", () => {
 			expect(h.dashboard.store.value.widgets.map((w) => w.kind)).toEqual(["gauge"]);
 			h.dashboard.store.saveNow();
 			expect(JSON.parse(readFileSync(join(dir, "dashboard.json"), "utf8"))).toMatchObject({ title: "Living room", widgets: [{ kind: "gauge" }] });
+		} finally {
+			await h.close();
+		}
+	});
+
+	it("shares the weather outside as the whole app's atmosphere, without exposing the entities", async () => {
+		const h = await start();
+		try {
+			const ambient = () => {
+				let state = h.live[0].snapshot;
+				for (const e of h.live.slice(1)) if (e.type === "STATE_DELTA") state = applyPatch(state, e.delta);
+				return state.ambient;
+			};
+			await h.waitFor(() => h.live.length > 0 && ambient()?.condition === "rainy");
+			expect(ambient()).toEqual({ condition: "rainy", day: true, temperature: 11.4, temperatureUnit: "°C", humidity: 82, windSpeed: 14, windSpeedUnit: "km/h" });
+
+			ha.setState("weather.forecast_home", "snowy", { temperature: -1, temperature_unit: "°C" });
+			ha.setState("sun.sun", "below_horizon");
+			await h.waitFor(() => ambient()?.condition === "snowy" && ambient()?.day === false);
+			expect(ambient()).toEqual({ condition: "snowy", day: false, temperature: -1, temperatureUnit: "°C" });
+
+			// The weather and the sun aren't exposed to Assist: neither the agent nor the screen's taps reach them.
+			plan({ calls: [{ tool: "mcp__casa_ui__find_entities", args: { query: "forecast" } }], reply: "Nothing." });
+			const body = await (await h.post("/api/agui", { threadId: "t", messages: [{ id: "1", role: "user", content: "weather?" }] })).text();
+			expect(body).not.toContain("weather.forecast_home");
+			expect((await h.post("/api/ha/service", { entity_id: "weather.forecast_home", service: "reload" })).status).toBe(403);
 		} finally {
 			await h.close();
 		}
