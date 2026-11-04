@@ -1,7 +1,7 @@
 {
   "name": "homeassistant-pi-agent",
   "version": "0.1.0",
-  "description": "Voice-enabled Home Assistant AI agent built on the pi agent harness, with openWakeWord, multi-model support and MCP tools.",
+  "description": "Voice-enabled Home Assistant AI agent running on Claude Code (claude -p), with openWakeWord and MCP tools.",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "config.example.yaml",
+    "claude-workspace",
     "README.md"
   ],
   "scripts": {
@@ -23,11 +24,9 @@
     "models:download": "tsx src/cli.ts download-models"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "dependencies": {
-    "@mariozechner/pi-agent-core": "^0.73.1",
-    "@mariozechner/pi-ai": "^0.73.1",
     "@modelcontextprotocol/sdk": "^1.20.0",
     "typebox": "^1.4.3",
     "yaml": "^2.8.1"

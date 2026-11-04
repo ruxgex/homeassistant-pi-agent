@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { resolveModel, parseModelRef } from "../src/agent/model.js";
-import { buildSystemPrompt } from "../src/agent/prompt.js";
-import { buildConfig, ConfigError, interpolateEnv } from "../src/config/load.js";
-import { convertCallResult } from "../src/mcp/manager.js";
-import { decideTool, sanitizeToolName } from "../src/mcp/policy.js";
+import { buildClaudeArgs, buildMcpConfig } from "../src/agent/claude-cli.js";
+import { existsSync } from "node:fs";
+import { buildSystemPrompt, buildUserMessage } from "../src/agent/prompt.js";
+import { BUNDLED_CLAUDE_MD, buildConfig, ConfigError, interpolateEnv } from "../src/config/load.js";
+import { claudeToolName, decideTool } from "../src/mcp/policy.js";
 
 describe("config", () => {
 	it("interpolates environment variables with fallbacks", () => {
@@ -14,7 +14,10 @@ describe("config", () => {
 
 	it("applies defaults and registers the Home Assistant MCP server", () => {
 		const c = buildConfig({ homeassistant: { url: "http://ha.local:8123/", token: "t", confirm: ["HassTurnOff"] } }, "/srv/casa");
-		expect(c.agent.model).toEqual({ provider: "anthropic", id: "claude-haiku-4-5" });
+		expect(c.agent).toMatchObject({ command: ["claude"], model: "haiku", maxTurns: 12, effort: "low", liveContext: true, claudeMd: BUNDLED_CLAUDE_MD });
+		expect(existsSync(BUNDLED_CLAUDE_MD)).toBe(true);
+		expect(c.homeassistant?.fastPath).toBe(false);
+		expect(c.agent.workDir).toBe(`${process.env.HOME}/.cache/casa/claude`);
 		expect(c.voice.wakeWord.modelDir).toBe("/srv/casa/models");
 		expect(c.mcpServers.homeassistant).toMatchObject({
 			url: "http://ha.local:8123/api/mcp",
@@ -38,7 +41,7 @@ describe("config", () => {
 	});
 
 	it("reports readable validation errors", () => {
-		expect(() => buildConfig({ agent: { modell: {} } })).toThrow(/additional properties \(modell\)/);
+		expect(() => buildConfig({ agent: { modell: "haiku" } })).toThrow(/additional properties \(modell\)/);
 		expect(() => buildConfig({ voice: { tts: { provider: "pipr" } } })).toThrow(/voice\.tts\.provider must be one of/);
 		expect(() => buildConfig({ mcpServers: { x: {} } })).toThrow(/url.*command/);
 	});
@@ -53,48 +56,58 @@ describe("tool policy", () => {
 		expect(decideTool("HassBroadcast", policy)).toBe("deny");
 		expect(decideTool("todo_add", policy)).toBe("deny");
 	});
-	it("sanitizes tool names for LLM providers", () => {
-		expect(sanitizeToolName("fs.read file")).toBe("fs_read_file");
-		expect(sanitizeToolName("x".repeat(80))).toHaveLength(64);
+	it("names tools the way Claude Code does", () => {
+		expect(claudeToolName("homeassistant", "HassTurnOn")).toBe("mcp__homeassistant__HassTurnOn");
+		expect(claudeToolName("my server", "fs.read file")).toBe("mcp__my_server__fs_read_file");
 	});
 });
 
-describe("MCP result conversion", () => {
-	it("maps text, images and resources", () => {
-		const r = convertCallResult({
-			content: [
-				{ type: "text", text: "a" },
-				{ type: "image", data: "AAA", mimeType: "image/png" },
-				{ type: "resource", resource: { uri: "x://y", text: "body" } },
-			],
-		});
-		expect(r.content).toEqual([
-			{ type: "text", text: "a" },
-			{ type: "image", data: "AAA", mimeType: "image/png" },
-			{ type: "text", text: "body" },
-		]);
-		expect(convertCallResult({ content: [], structuredContent: { ok: 1 }, isError: true })).toEqual({
-			content: [{ type: "text", text: '{"ok":1}' }],
-			isError: true,
-		});
+describe("Claude Code invocation", () => {
+	const config = buildConfig({
+		homeassistant: { url: "http://ha:8123", token: "t" },
+		mcpServers: {
+			weather: { command: "uvx", args: ["weather-mcp"], env: { CITY: "Rome" } },
+			music: { url: "http://music/mcp", transport: "auto", headers: { "X-Key": "k" } },
+			"old sse": { url: "http://legacy/sse", transport: "sse" },
+			off: { url: "http://off/mcp", enabled: false },
+		},
 	});
-});
 
-describe("models", () => {
-	it("resolves catalogued, uncatalogued and local models", () => {
-		expect(resolveModel({ provider: "anthropic", id: "claude-haiku-4-5" }).api).toBe("anthropic-messages");
-		const future = resolveModel({ provider: "anthropic", id: "claude-haiku-9" });
-		expect(future.id).toBe("claude-haiku-9");
-		expect(future.api).toBe("anthropic-messages");
-		const ollama = resolveModel({ provider: "ollama", id: "qwen3:8b" });
-		expect(ollama).toMatchObject({ api: "openai-completions", baseUrl: "http://localhost:11434/v1", provider: "ollama" });
-		const custom = resolveModel({ provider: "mybox", id: "m", api: "openai-completions", baseUrl: "http://gpu:8000/v1", contextWindow: 8192 });
-		expect(custom.contextWindow).toBe(8192);
-		expect(() => resolveModel({ provider: "nope", id: "x" })).toThrow(/Unknown model provider/);
+	it("translates mcpServers into an --mcp-config document", () => {
+		expect(buildMcpConfig(config.mcpServers, { music: "sse" }, { url: "http://127.0.0.1:9/mcp", token: "secret" })).toEqual({
+			mcpServers: {
+				homeassistant: { type: "http", url: "http://ha:8123/api/mcp", headers: { Authorization: "Bearer t" } },
+				weather: { type: "stdio", command: "uvx", args: ["weather-mcp"], env: { CITY: "Rome" } },
+				music: { type: "sse", url: "http://music/mcp", headers: { "X-Key": "k" } },
+				old_sse: { type: "sse", url: "http://legacy/sse" },
+				casa_approval: { type: "http", url: "http://127.0.0.1:9/mcp", headers: { Authorization: "Bearer secret" } },
+			},
+		});
+		// `auto` servers that Casa could not probe default to Streamable HTTP.
+		expect(buildMcpConfig(config.mcpServers).mcpServers.music).toMatchObject({ type: "http" });
 	});
-	it("parses provider/model references", () => {
-		expect(parseModelRef("openrouter/anthropic/claude-sonnet-4.5")).toEqual({ provider: "openrouter", id: "anthropic/claude-sonnet-4.5" });
-		expect(() => parseModelRef("gpt")).toThrow();
+
+	it("builds headless arguments", () => {
+		const args = buildClaudeArgs({
+			agent: { ...config.agent, effort: "low", extraArgs: ["--debug"] },
+			systemPrompt: "be brief",
+			mcpConfigPath: "/tmp/mcp.json",
+			allowedTools: ["mcp__a__x", "mcp__a__y"],
+			disallowedTools: [],
+			usePermissionTool: true,
+			resume: "abc",
+		});
+		expect(args.slice(0, 7)).toEqual(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+		const at = (f: string) => args[args.indexOf(f) + 1];
+		expect(at("--model")).toBe("haiku");
+		expect(at("--effort")).toBe("low");
+		expect(at("--allowedTools")).toBe("mcp__a__x,mcp__a__y");
+		expect(at("--permission-prompt-tool")).toBe("mcp__casa_approval__approve");
+		expect(at("--resume")).toBe("abc");
+		expect(args).not.toContain("--disallowedTools");
+		expect(at("--setting-sources")).toBe("project");
+		expect(buildClaudeArgs({ agent: { ...config.agent, effort: "default", claudeMd: false }, systemPrompt: "", mcpConfigPath: "", allowedTools: [], disallowedTools: [], usePermissionTool: false })).not.toContain("--effort");
+		expect(args.at(-1)).toBe("--debug");
 	});
 });
 
@@ -112,6 +125,22 @@ describe("system prompt", () => {
 		expect(p).toContain("spoken aloud");
 		expect(p).toContain('<server name="homeassistant">\nAssist prompt\n</server>');
 		expect(p).toContain("Call me Ruggero.");
+	});
+});
+
+describe("user message", () => {
+	it("carries time, home state, fast-path history and the request", () => {
+		const m = buildUserMessage({
+			text: "turn it back on",
+			now: new Date("2026-11-03T12:00:00Z"),
+			liveContext: "- kitchen lights: off",
+			handled: [{ request: "turn off the kitchen lights", reply: "Turned off the kitchen lights" }],
+		});
+		expect(m).toMatch(/^Current date and time: Tuesday,? 3 November 2026/);
+		expect(m).toContain("<home_state>\n- kitchen lights: off\n</home_state>");
+		expect(m).toContain("User: turn off the kitchen lights\nHome Assistant: Turned off the kitchen lights");
+		expect(m.endsWith("<request>\nturn it back on\n</request>")).toBe(true);
+		expect(buildUserMessage({ text: "hi" })).not.toContain("<home_state>");
 	});
 });
 

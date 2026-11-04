@@ -23,8 +23,12 @@ export function decideTool(toolName: string, policy: ToolPolicy): ToolDecision {
 	return matchesAny(toolName, policy.confirm) ? "confirm" : "allow";
 }
 
-/** LLM providers restrict tool names to `^[a-zA-Z0-9_-]{1,64}$`. */
-export function sanitizeToolName(name: string): string {
-	const clean = name.replace(/[^a-zA-Z0-9_-]/g, "_");
-	return clean.length > 64 ? clean.slice(0, 64) : clean;
+/** Claude Code replaces anything outside `[a-zA-Z0-9_-]` in MCP server and tool names with `_`. */
+export function sanitizeName(name: string): string {
+	return name.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+/** The name Claude Code gives an MCP tool, also used in `--allowedTools` / `--disallowedTools`. */
+export function claudeToolName(server: string, tool: string): string {
+	return `mcp__${sanitizeName(server)}__${sanitizeName(tool)}`;
 }

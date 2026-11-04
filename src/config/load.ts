@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Value } from "typebox/value";
 import { parse as parseYaml } from "yaml";
 import type { TSchema } from "typebox";
@@ -7,7 +8,8 @@ import { type Config, ConfigSchema, type McpServerConfig, McpServerSchema, SttSc
 
 export const DEFAULT_CONFIG_PATHS = ["./config.yaml", "./config.yml", "./casa.yaml", "~/.config/casa/config.yaml"];
 
-export const DEFAULT_MODEL = { provider: "anthropic", id: "claude-haiku-4-5" };
+/** The CLAUDE.md handbook shipped with Casa (same path from src/ and dist/). */
+export const BUNDLED_CLAUDE_MD = fileURLToPath(new URL("../../claude-workspace/CLAUDE.md", import.meta.url));
 
 export class ConfigError extends Error {}
 
@@ -78,7 +80,6 @@ function stripNulls(value: unknown): unknown {
 export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 	const input = (raw && typeof raw === "object" ? stripNulls(raw) : {}) as Record<string, any>;
 	input.agent ??= {};
-	input.agent.model ??= { ...DEFAULT_MODEL };
 	input.voice ??= {};
 
 	// Value.Default does not descend into records or unions, so fill those explicitly.
@@ -95,7 +96,12 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 	const config = withDefaults;
 
 	// Resolve file paths relative to the config file, not the process cwd.
-	const rel = (p: string) => (isAbsolute(p) ? p : resolve(baseDir, expandHome(p)));
+	const rel = (p: string) => {
+		const expanded = expandHome(p);
+		return isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
+	};
+	config.agent.workDir = rel(config.agent.workDir);
+	if (config.agent.claudeMd !== false) config.agent.claudeMd = config.agent.claudeMd ? rel(config.agent.claudeMd) : BUNDLED_CLAUDE_MD;
 	config.voice.wakeWord.modelDir = rel(config.voice.wakeWord.modelDir);
 	config.voice.wakeWord.models = config.voice.wakeWord.models.map((m) => (/[/\\]|\.(onnx|tflite)$/.test(m) ? rel(m) : m));
 
@@ -123,7 +129,6 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 		if (!server.url && !server.command) {
 			throw new ConfigError(`mcpServers.${name}: set either "url" (http/sse) or "command" (stdio)`);
 		}
-		if (server.cwd) server.cwd = rel(server.cwd);
 	}
 	return config;
 }
