@@ -36,6 +36,14 @@ export interface Status {
 	micActive: boolean;
 }
 
+export interface SavedSummary {
+	id: string;
+	name: string;
+	savedAt: number;
+	widgets: number;
+	messages: number;
+}
+
 export const api = {
 	status: () => getJson<Status>("/api/status"),
 	login: (token: string) => postJson("/api/login", { token }),
@@ -47,5 +55,9 @@ export const api = {
 	talk: () => postJson("/api/voice/trigger"),
 	cancel: () => postJson("/api/voice/cancel"),
 	mute: (muted: boolean) => postJson("/api/voice/mute", { muted }),
+	saves: () => getJson<{ saves: SavedSummary[] }>("/api/saves").then((r) => r.saves),
+	save: (name: string, messages: readonly unknown[]) => postJson("/api/saves", { name, messages }),
+	loadSave: (id: string) => postJson<{ name: string; messages: unknown[] }>("/api/saves/load", { id }),
+	deleteSave: (id: string) => postJson("/api/saves/delete", { id }),
 	reset: () => postJson("/api/agent/reset"),
 };

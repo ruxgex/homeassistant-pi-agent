@@ -185,32 +185,22 @@ void main() {
   col = over(vec4(u_accent * spec * 0.06, spec * 0.06) * u_rim, col);
   col = weatherGlass(col, uv, px, d);
 
-  // Particle dissolve (enter / leave).
+  // Scan-in (enter / leave): a warm line sweeps down the card, leaving a faint scanline
+  // trail that cools into the glass. Slightly tilted and noise-wobbled so it feels hand-lit.
   if (u_reveal < 0.999) {
-    float n = fbm(uv * vec2(u_size.x / u_size.y, 1.0) * 3.2 + 3.1) * 0.85 + (1.0 - uv.y) * 0.25;
-    float t = u_reveal * 1.25 - 0.12;
-    // Signed distance to the edge in pixels (< 0 already shown), so the edge keeps the same
-    // thin width wherever the noise is flat instead of swelling into blobs.
-    float dpx = (n - t) / max(fwidth(n), 1e-4);
-    float shown = smoothstep(0.8, -0.8, dpx);
-    // A thin, barely lightened core; embers in the accent colour cooling on the side just
-    // revealed; a short halo ahead of the edge.
-    float core = exp(-abs(dpx) / 1.1);
-    // Embers use the noise distance: pixel distance is only reliable right at the edge.
-    float dn = n - t;
-    float embers = dn < 0.0 ? exp(dn / 0.035) : exp(-dpx / 2.5);
-    vec3 coreCol = mix(u_accent, vec3(1.0, 0.92, 0.8), 0.3);
-    vec3 emberCol = u_accent * mix(0.55, 1.0, exp(min(dn, 0.0) / 0.012));
-    // Round sparks drifting up off the edge.
-    vec2 sp = (px - vec2(0.0, u_time * 14.0)) / 7.0;
-    vec2 cell = floor(sp);
-    float hh = hash12(cell + 7.3);
-    float d = length((fract(sp) - 0.5 - (hash22(cell) - 0.5) * 0.6) * 7.0);
-    float flicker = 0.55 + 0.45 * sin(u_time * 22.0 + hh * 40.0);
-    float spark = smoothstep(1.3, 0.3, d) * step(0.84, hh) * exp(-abs(dpx - 4.0) / 7.0) * flicker;
+    float wob = fbm(vec2(uv.x * 3.0, 1.7)) * 0.05;
+    float v = (1.0 - uv.y) + (uv.x - 0.5) * 0.1 + wob;
+    float e = u_reveal * 1.3 - 0.15;
+    float dpx = (v - e) * u_size.y;
+    float shown = smoothstep(1.5, -1.5, dpx);
+    float core = exp(-abs(dpx) / 1.3);
+    float trail = dpx < 0.0 ? exp(dpx / 46.0) : 0.0;
+    float halo = dpx > 0.0 ? exp(-dpx / 9.0) * 0.35 : 0.0;
+    float lines = 0.5 + 0.5 * sin(px.y * 1.6);
+    vec3 lineCol = mix(u_accent, vec3(1.0, 0.92, 0.8), 0.35);
     col *= shown;
-    col.rgb += emberCol * embers * 0.32 + coreCol * core * 0.8 + coreCol * spark * 0.75;
-    col.a = max(col.a, clamp(embers * 0.25 + core * 0.8 + spark * 0.7, 0.0, 1.0) * mask);
+    col.rgb += lineCol * (core * 0.75 + halo * 0.4 + trail * lines * 0.07 + trail * 0.05);
+    col.a = max(col.a, clamp(core * 0.8 + halo * 0.3 + trail * 0.12, 0.0, 1.0) * mask);
   }
   fragColor = col * mask;
 }

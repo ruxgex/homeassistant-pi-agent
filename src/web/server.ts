@@ -256,6 +256,12 @@ export class WebPanel {
 		return Buffer.concat(chunks);
 	}
 
+	private savesOrThrow() {
+		const saves = this.dashboard?.saves;
+		if (!saves) throw new HttpError(404, "Saving is off (the dashboard is off or has no file)");
+		return saves;
+	}
+
 	private async readJson(req: IncomingMessage): Promise<Record<string, any>> {
 		const body = await this.readBody(req, MAX_JSON);
 		if (!body.length) return {};
@@ -377,6 +383,30 @@ export class WebPanel {
 				if (!this.dashboard) throw new HttpError(404, "The dashboard is off (web.dashboard)");
 				if (typeof id === "string") this.dashboard.store.remove([id]);
 				else this.dashboard.store.clear();
+				return this.json(res, 200, { ok: true });
+			}
+			case "GET /api/saves":
+				return this.json(res, 200, { saves: this.savesOrThrow().list() });
+			case "POST /api/saves": {
+				const { name, messages } = await this.readJson(req);
+				if (typeof name !== "string" || !name.trim() || name.length > 80) throw new HttpError(400, "name is required (max 80 characters)");
+				const saved = this.savesOrThrow().save(name.trim(), this.dashboard!.store.value, Array.isArray(messages) ? messages : []);
+				return this.json(res, 200, { id: saved.id });
+			}
+			case "POST /api/saves/load": {
+				const { id } = await this.readJson(req);
+				const saved = typeof id === "string" ? this.savesOrThrow().get(id) : undefined;
+				if (!saved) throw new HttpError(404, "No such saved session");
+				this.dashboard!.store.replace(saved.dashboard.title, saved.dashboard.widgets, saved.dashboard.subtitle);
+				// Claude can't resume a chat Casa didn't run, so it starts fresh; the transcript is shown for reference.
+				this.agent.reset();
+				this.hub.publish("reset", {});
+				return this.json(res, 200, { name: saved.name, messages: saved.messages });
+			}
+			case "POST /api/saves/delete": {
+				const { id } = await this.readJson(req);
+				if (typeof id !== "string") throw new HttpError(400, "id is required");
+				this.savesOrThrow().remove(id);
 				return this.json(res, 200, { ok: true });
 			}
 			case "GET /api/tools":

@@ -235,7 +235,7 @@ export function Surface({
 				}
 			} else if (L.reveal) {
 				s.leftAt = 0;
-				const k = Math.min(Math.max((t - s.born) / 1500, 0), 1);
+				const k = Math.min(Math.max((t - s.born) / 1100, 0), 1);
 				reveal = 1 - (1 - k) ** 3;
 			}
 
