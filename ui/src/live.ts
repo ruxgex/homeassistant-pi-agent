@@ -45,6 +45,16 @@ export interface Ambient {
 	humidity?: number;
 	windSpeed?: number;
 	windSpeedUnit?: string;
+	/** Degrees the wind blows from. */
+	windBearing?: number;
+	/** Cloud cover, percent, when the weather integration reports it. */
+	cloudCoverage?: number;
+	/** The home's location (Home Assistant's config, to 0.1°): the sky computes sun and moon from it. */
+	latitude?: number;
+	longitude?: number;
+	/** The sun's position from `sun.sun`, sent only when the location is unknown. */
+	sunElevation?: number;
+	sunAzimuth?: number;
 }
 
 export interface LiveSnapshot {

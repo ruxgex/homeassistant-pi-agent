@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { Aurora, HTML_MODE, LIBRARY, type Mood, Orb, skyFor } from "./components";
+import { useEffect, useMemo, useState } from "react";
+import { skyFromWeather, useEnvironment, useSkyClock } from "./ambient";
+import { HTML_MODE, LIBRARY, type Mood, Orb, Skybox } from "./components";
+import { type Season, SEASONS } from "./gl/sky";
 import { type EntityState, getLiveEntity as liveEntity, type LiveSnapshot, setDemoEntity, setDemoSnapshot, useLive, type Widget } from "./live";
 import { Dashboard } from "./widgets/Dashboard";
 
@@ -71,6 +73,8 @@ const SNAPSHOT: LiveSnapshot = {
 	ambient: { condition: "rainy", temperature: 11.4, temperatureUnit: "°C", humidity: 82, windSpeed: 14, windSpeedUnit: "km/h" },
 };
 
+const GALLERY_AMBIENT = { humidity: 70 };
+
 const MOODS: Mood[] = ["idle", "listening", "thinking", "speaking"];
 const SKIES: Record<string, string> = {
 	sunny: "Sunny",
@@ -83,10 +87,30 @@ const SKIES: Record<string, string> = {
 	"clear-night": "Clear night",
 };
 
+/** Middle of each season in the north (month, 0-based). */
+const SEASON_MONTH: Record<Season, number> = { spring: 3, summer: 6, autumn: 9, winter: 0 };
+
+const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+
 /** `#components`: the WebGL library on demo data, with values that keep changing. */
 export function Gallery() {
 	const [mood, setMood] = useState<Mood>("idle");
-	const [weather, setWeather] = useState("rainy");
+	// ?sky-weather=snowy starts on another weather (handy for screenshots of the sky).
+	const [weather, setWeather] = useState(() => new URLSearchParams(location.search).get("sky-weather") ?? "rainy");
+	// The sky: now, or a picked hour and season, to see sunrise, sunset or a winter night on demand.
+	const [hour, setHour] = useState<number>();
+	const [season, setSeason] = useState<Season>();
+	const now = useSkyClock();
+	const date = useMemo(() => {
+		const d = new Date(now);
+		if (season) d.setMonth(SEASON_MONTH[season], 15);
+		if (hour !== undefined) d.setHours(Math.floor(hour), Math.round((hour % 1) * 60), 0, 0);
+		return d;
+	}, [now, hour, season]);
+	// No demo temperature: the season's own (snow lying in winter, heat haze in summer).
+	const env = useEnvironment(GALLERY_AMBIENT, date);
+	const sunUp = env.sunElevation > -0.83;
+	const sky = skyFromWeather(weather === "clear-night" ? "sunny" : weather, env, sunUp);
 	const snapshot = useLive((s) => s.snapshot);
 	useEffect(() => {
 		setDemoSnapshot(SNAPSHOT);
@@ -121,13 +145,15 @@ export function Gallery() {
 
 	const pick = (c: string) => {
 		setWeather(c);
+		if (c === "clear-night" && sunUp) setHour(23);
+		if (c !== "clear-night" && weather === "clear-night" && hour === 23) setHour(undefined);
 		setDemoEntity("weather.home", { state: c });
 	};
 
 	return (
 		<div className="app has-widgets gallery">
 			{/* The weather picked here is the whole screen's, as in the app. */}
-			<Aurora className="backdrop" mood={mood} sky={skyFor(weather, weather !== "clear-night")} />
+			<Skybox className="backdrop" mood={mood} sky={sky} env={env} />
 			<header className="top">
 				<div className="brand">
 					<h1>Component library</h1>
@@ -156,6 +182,36 @@ export function Gallery() {
 							</button>
 						))}
 					</div>
+				</div>
+				<div className="gallery-bar sky-bar">
+					<div className="seg">
+						<button type="button" className={season ? "" : "on"} onClick={() => setSeason(undefined)}>
+							today
+						</button>
+						{SEASONS.map((x) => (
+							<button key={x} type="button" className={x === season ? "on" : ""} onClick={() => setSeason(x)}>
+								{x}
+							</button>
+						))}
+					</div>
+					<label className="sky-time">
+						<span>{hhmm(date.getHours() + date.getMinutes() / 60)}</span>
+						<input
+							type="range"
+							min={0}
+							max={23.75}
+							step={0.25}
+							value={hour ?? date.getHours() + date.getMinutes() / 60}
+							onChange={(e) => setHour(Number(e.target.value))}
+							aria-label="Time of day"
+						/>
+						<button type="button" className={hour === undefined ? "on" : ""} onClick={() => setHour(undefined)}>
+							now
+						</button>
+					</label>
+					<span className="sky-meta">
+						sun {env.sunElevation.toFixed(0)}° · moon {Math.round(env.moonLight * 100)}% lit
+					</span>
 				</div>
 				{snapshot ? <Dashboard widgets={snapshot.dashboard.widgets} demo onRemove={() => {}} /> : null}
 				<ul className="library">

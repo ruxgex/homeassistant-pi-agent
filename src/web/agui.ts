@@ -156,10 +156,24 @@ export interface Ambient {
 	humidity?: number;
 	windSpeed?: number;
 	windSpeedUnit?: string;
+	/** Degrees the wind blows from. */
+	windBearing?: number;
+	/** Cloud cover in percent, when the weather integration reports it. */
+	cloudCoverage?: number;
+	/**
+	 * The home's location (Home Assistant's config) to 0.1°, about 10 km: enough for the sky to
+	 * place the sun and moon and know the season, no more.
+	 */
+	latitude?: number;
+	longitude?: number;
+	/** The sun's position from sun.sun, sent only when the location is unknown. */
+	sunElevation?: number;
+	sunAzimuth?: number;
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+const tenth = (v: number | undefined) => (v === undefined ? undefined : Math.round(v * 10) / 10);
 
 /** The state every screen shares, kept in sync with AG-UI `STATE_SNAPSHOT` / `STATE_DELTA`. */
 export interface LiveSnapshot {
@@ -284,8 +298,10 @@ export class LiveState {
 		const w = id ? live.peek(id) : undefined;
 		const sun = live.peek("sun.sun");
 		const known = (s?: EntityState) => s && !["unavailable", "unknown"].includes(s.state);
-		if (!known(w) && !known(sun)) return null;
+		const loc = live.location;
+		if (!known(w) && !known(sun) && !loc) return null;
 		const a = known(w) ? w!.attributes : {};
+		const sa = !loc && known(sun) ? sun!.attributes : {};
 		const out: Ambient = {
 			condition: known(w) ? w!.state : undefined,
 			day: known(sun) ? sun!.state === "above_horizon" : undefined,
@@ -294,6 +310,13 @@ export class LiveState {
 			humidity: num(a.humidity),
 			windSpeed: num(a.wind_speed),
 			windSpeedUnit: str(a.wind_speed_unit),
+			windBearing: num(a.wind_bearing),
+			cloudCoverage: num(a.cloud_coverage),
+			latitude: tenth(loc?.latitude),
+			longitude: tenth(loc?.longitude),
+			// With the location the browser works the sun out itself, so its every move needn't be sent.
+			sunElevation: tenth(num(sa.elevation)),
+			sunAzimuth: tenth(num(sa.azimuth)),
 		};
 		// JSON drops undefined anyway; dropping it here keeps the change check exact.
 		return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as Ambient;

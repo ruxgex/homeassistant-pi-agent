@@ -297,12 +297,25 @@ describe("generative dashboard over AG-UI", () => {
 				return state.ambient;
 			};
 			await h.waitFor(() => h.live.length > 0 && ambient()?.condition === "rainy");
-			expect(ambient()).toEqual({ condition: "rainy", day: true, temperature: 11.4, temperatureUnit: "°C", humidity: 82, windSpeed: 14, windSpeedUnit: "km/h" });
+			// The location (Home Assistant's config, to 0.1°) lets the browser place the sun and moon itself.
+			expect(ambient()).toEqual({
+				condition: "rainy",
+				day: true,
+				temperature: 11.4,
+				temperatureUnit: "°C",
+				humidity: 82,
+				windSpeed: 14,
+				windSpeedUnit: "km/h",
+				windBearing: 250,
+				cloudCoverage: 75,
+				latitude: 52.4,
+				longitude: 4.9,
+			});
 
 			ha.setState("weather.forecast_home", "snowy", { temperature: -1, temperature_unit: "°C" });
 			ha.setState("sun.sun", "below_horizon");
 			await h.waitFor(() => ambient()?.condition === "snowy" && ambient()?.day === false);
-			expect(ambient()).toEqual({ condition: "snowy", day: false, temperature: -1, temperatureUnit: "°C" });
+			expect(ambient()).toEqual({ condition: "snowy", day: false, temperature: -1, temperatureUnit: "°C", latitude: 52.4, longitude: 4.9 });
 
 			// The weather and the sun aren't exposed to Assist: neither the agent nor the screen's taps reach them.
 			plan({ calls: [{ tool: "mcp__casa_ui__find_entities", args: { query: "forecast" } }], reply: "Nothing." });

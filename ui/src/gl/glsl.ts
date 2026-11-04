@@ -27,6 +27,7 @@ uniform sampler2D u_content;
 uniform vec4 u_clicks[4]; // xy uv, z start time, w unused
 uniform vec4 u_wx;        // the weather outside, eased, the same on every surface: clouds, rain, snow, fog
 uniform vec4 u_wx2;       // storm, wind, day (1) / night (0), lightning flash
+uniform vec4 u_wx3;       // the latest lightning strike: where (0..1 seed), seconds since, -, -
 uniform float u_wxfx;     // how much of the weather shows on this surface's glass
 
 const float PI = 3.14159265359;

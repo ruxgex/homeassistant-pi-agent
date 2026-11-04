@@ -42,9 +42,9 @@ export async function startMockHomeAssistant() {
 		// Not exposed either: the web app still reads them for its ambient weather.
 		"weather.forecast_home": {
 			state: "rainy",
-			attributes: { friendly_name: "Forecast Home", temperature: 11.4, temperature_unit: "°C", humidity: 82, wind_speed: 14, wind_speed_unit: "km/h" },
+			attributes: { friendly_name: "Forecast Home", temperature: 11.4, temperature_unit: "°C", humidity: 82, wind_speed: 14, wind_speed_unit: "km/h", wind_bearing: 250, cloud_coverage: 75 },
 		},
-		"sun.sun": { state: "above_horizon", attributes: { friendly_name: "Sun" } },
+		"sun.sun": { state: "above_horizon", attributes: { friendly_name: "Sun", elevation: 31.4, azimuth: 201.2 } },
 	};
 	/** Service calls received over the WebSocket API. */
 	const serviceCalls: { domain: string; service: string; data: unknown; target: unknown }[] = [];
@@ -172,6 +172,7 @@ export async function startMockHomeAssistant() {
 				if (opcode === 8) return socket.end();
 				const msg = JSON.parse(data.toString("utf8"));
 				if (msg.type === "auth") send(msg.access_token === HA_TOKEN ? { type: "auth_ok" } : { type: "auth_invalid", message: "Invalid access token" });
+				else if (msg.type === "get_config") send({ id: msg.id, type: "result", success: true, result: { latitude: 52.3731, longitude: 4.8922, time_zone: "Europe/Amsterdam" } });
 				else if (msg.type === "get_states") send({ id: msg.id, type: "result", success: true, result: Object.keys(states).map(stateObj) });
 				else if (msg.type === "config/entity_registry/list")
 					send({ id: msg.id, type: "result", success: true, result: Object.keys(states).map((id) => ({ entity_id: id, area_id: id.includes("living") ? "living_room" : id.includes("kitchen") ? "kitchen" : null })) });
