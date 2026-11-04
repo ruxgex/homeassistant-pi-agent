@@ -91,8 +91,10 @@ describe("widgets", () => {
 		store.upsert([w("b", "B2"), w("c")], "b");
 		expect(store.value.widgets.map((x) => `${x.id}:${x.title}`)).toEqual(["a:a", "c:c", "b:B2"]);
 		store.remove(["a"]);
+		store.resize("b", "xl");
+		store.move("b", 0);
 		store.saveNow();
-		expect(new DashboardStore(file).value.widgets.map((x) => x.id)).toEqual(["c", "b"]);
+		expect(new DashboardStore(file).value.widgets.map((x) => `${x.id}:${x.size}`)).toEqual(["b:xl", "c:m"]);
 	});
 });
 
@@ -266,6 +268,15 @@ describe("generative dashboard over AG-UI", () => {
 			const hist = await (await fetch(`${h.base}/api/ha/history?entities=sensor.living_temperature&hours=4`)).json();
 			expect(hist.series["sensor.living_temperature"]).toHaveLength(4);
 			expect((await fetch(`${h.base}/api/ha/history?entities=sensor.secret`)).status).toBe(403);
+
+			// Rearranging it by hand: moving and resizing widgets.
+			expect((await h.post("/api/dashboard/layout", { id: "kitchen", index: 1 })).status).toBe(200);
+			expect(h.dashboard.store.value.widgets.map((w) => w.kind)).toEqual(["gauge", "light"]);
+			expect((await h.post("/api/dashboard/layout", { id: "kitchen", size: "l", index: 0 })).status).toBe(200);
+			expect(h.dashboard.store.value.widgets.map((w) => `${w.kind}:${w.size}`)).toEqual(["light:l", "gauge:s"]);
+			expect((await h.post("/api/dashboard/layout", { id: "kitchen", size: "huge" })).status).toBe(400);
+			expect((await h.post("/api/dashboard/layout", { id: "kitchen", index: 0.5 })).status).toBe(400);
+			expect((await h.post("/api/dashboard/layout", { id: "nope", index: 0 })).status).toBe(404);
 
 			// Dismissing a widget from the screen.
 			await h.post("/api/dashboard/remove", { id: "kitchen" });
