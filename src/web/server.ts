@@ -7,6 +7,7 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HomeAgent } from "../agent/home-agent.js";
 import type { Config } from "../config/schema.js";
+import { WIDGET_SIZES, type WidgetSize } from "../dashboard/schema.js";
 import type { DashboardService } from "../dashboard/service.js";
 import type { McpManager } from "../mcp/manager.js";
 import { addLogSink, createLogger, getLogLevel, type LogLevel, setLogLevel } from "../util/log.js";
@@ -377,6 +378,18 @@ export class WebPanel {
 				if (!this.dashboard) throw new HttpError(404, "The dashboard is off (web.dashboard)");
 				if (typeof id === "string") this.dashboard.store.remove([id]);
 				else this.dashboard.store.clear();
+				return this.json(res, 200, { ok: true });
+			}
+			case "POST /api/dashboard/layout": {
+				// Moving or resizing a widget by hand on the screen.
+				const { id, index, size } = await this.readJson(req);
+				if (!this.dashboard) throw new HttpError(404, "The dashboard is off (web.dashboard)");
+				const store = this.dashboard.store;
+				if (typeof id !== "string" || !store.value.widgets.some((w) => w.id === id)) throw new HttpError(404, "No such widget");
+				if (index !== undefined && !Number.isInteger(index)) throw new HttpError(400, "index must be an integer");
+				if (size !== undefined && !WIDGET_SIZES.includes(size)) throw new HttpError(400, `size must be one of ${WIDGET_SIZES.join(", ")}`);
+				if (size !== undefined) store.resize(id, size as WidgetSize);
+				if (index !== undefined) store.move(id, index);
 				return this.json(res, 200, { ok: true });
 			}
 			case "GET /api/tools":

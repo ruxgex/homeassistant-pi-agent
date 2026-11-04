@@ -43,6 +43,8 @@ export const api = {
 	history: (entities: string[], hours: number) =>
 		getJson<{ hours: number; series: Record<string, { t: number; v: number }[]> }>(`/api/ha/history?entities=${encodeURIComponent(entities.join(","))}&hours=${hours}`),
 	removeWidget: (id?: string) => postJson("/api/dashboard/remove", id ? { id } : {}),
+	/** Move a widget to a position (0-based) and/or give it another size. */
+	layoutWidget: (id: string, change: { index?: number; size?: "s" | "m" | "l" | "xl" }) => postJson("/api/dashboard/layout", { id, ...change }),
 	confirm: (id: string, approve: boolean) => postJson(`/api/confirm/${id}`, { approve }),
 	talk: () => postJson("/api/voice/trigger"),
 	cancel: () => postJson("/api/voice/cancel"),

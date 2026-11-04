@@ -195,7 +195,7 @@ Set `language: it` (or `de`, `fr`, `es`, …) to make the agent reply in that la
 
 The weather outside sets the atmosphere of the whole screen, not of one card: the room is lifted and cooled by daylight with sun falling in from the upper right, greys under clouds, and sinks back to lamp light at night. Rain beads and runs down the glass of the backdrop and of every card, snow drifts past while frost creeps in from the edges, mist settles at the bottom, and a lightning strike lights every pane at the same instant. The header says it in words ("11° Rain"; tap to ask about it). It follows Home Assistant's first weather entity and `sun.sun` (`web.weather: auto`), or the one you name; `off` turns it off. Only the condition, temperature, humidity, wind and whether the sun is up reach the browser, so the weather entity needn't be exposed to Assist. With *reduced motion* there is no lightning.
 
-Ask to *see* something ("show me the living room", "build an energy dashboard", "put the weather and the thermostat up") and Claude composes a dashboard. Widgets dissolve in, update live as the house changes, and react to taps: toggle and dim lights, set the thermostat, play/pause, move blinds. Voice requests update the screen too, and every open browser shows the same dashboard. It is saved, so it survives restarts.
+Ask to *see* something ("show me the living room", "build an energy dashboard", "put the weather and the thermostat up") and Claude composes a dashboard. Widgets dissolve in, update live as the house changes, and react to taps: toggle and dim lights, set the thermostat, play/pause, move blinds. Voice requests update the screen too, and every open browser shows the same dashboard. You can rearrange it by hand: drag the grip beside the × to move a widget, drag its bottom-right corner to resize it (or tap the corner to step through the sizes), and the × removes it. It is saved, so it survives restarts.
 
 **How it works**
 
@@ -258,7 +258,7 @@ Notes:
 
 - Browsers only allow microphone recording on HTTPS or `localhost`. Over plain `http://<pi>:8765` the ● buttons are disabled; uploading an audio file and **Talk now** (device microphone) still work. For browser recording, put the panel behind an HTTPS reverse proxy (e.g. Caddy, or HA's NGINX add-on).
 - Without `web.token`, anyone on your network can control the assistant. With it, the panel asks for the password once and keeps an HttpOnly cookie; API clients can send `Authorization: Bearer <token>`.
-- Everything the panel does is also available as a JSON API (`/api/status`, `/api/chat`, `/api/tts`, `/api/stt`, `/api/voice/trigger`, …) with a Server-Sent Events stream at `/api/events`. POST requests need the header `X-Casa: 1`. The web app adds `/api/agui`, `/api/live`, `/api/ha/history`, `/api/ha/service` and `/api/dashboard/remove`.
+- Everything the panel does is also available as a JSON API (`/api/status`, `/api/chat`, `/api/tts`, `/api/stt`, `/api/voice/trigger`, …) with a Server-Sent Events stream at `/api/events`. POST requests need the header `X-Casa: 1`. The web app adds `/api/agui`, `/api/live`, `/api/ha/history`, `/api/ha/service`, `/api/dashboard/remove` and `/api/dashboard/layout` (move or resize a widget: `{ id, index?, size? }`).
 
 ## Running it
 

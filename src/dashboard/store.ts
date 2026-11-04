@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createLogger } from "../util/log.js";
-import { type Dashboard, emptyDashboard, MAX_WIDGETS, type Widget } from "./schema.js";
+import { type Dashboard, emptyDashboard, MAX_WIDGETS, type Widget, type WidgetSize } from "./schema.js";
 
 const log = createLogger("dashboard");
 
@@ -101,6 +101,15 @@ export class DashboardStore extends EventEmitter<{ change: [Dashboard] }> {
 		if (i < 0) return this.current;
 		const [w] = list.splice(i, 1);
 		list.splice(Math.max(0, Math.min(index, list.length)), 0, w);
+		return this.commit({ ...this.current, widgets: list });
+	}
+
+	/** Give a widget another grid size. */
+	resize(id: string, size: WidgetSize): Dashboard {
+		const i = this.current.widgets.findIndex((w) => w.id === id);
+		if (i < 0 || this.current.widgets[i].size === size) return this.current;
+		const list = [...this.current.widgets];
+		list[i] = { ...list[i], size };
 		return this.commit({ ...this.current, widgets: list });
 	}
 
