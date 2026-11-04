@@ -4,16 +4,18 @@
  * rippled, dissolved) and stays interactive. Components are presentational: they know
  * nothing about Home Assistant (see ../widgets for that).
  */
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { hexToRgb } from "../gl/engine";
 import { AURORA, ORB } from "../gl/effects/atmosphere";
 import { GLASS, SKY } from "../gl/effects/ambient";
 import { CHART, NEON, THERMAL, WAVE } from "../gl/effects/data";
 import { FILL, GLOW, LIQUID, SHUTTER } from "../gl/effects/devices";
 import { Surface, type SurfaceProps } from "../gl/Surface";
+import { type SkyParams, setSky } from "../gl/weather";
 
 export { Surface } from "../gl/Surface";
 export { HTML_MODE } from "../gl/engine";
+export { clockDay, type SkyParams, skyFor } from "../gl/weather";
 
 type CardProps = Omit<SurfaceProps, "effect" | "uniforms" | "snap"> & { children?: ReactNode };
 
@@ -29,8 +31,14 @@ const AURORA_PACE: Record<Mood, number> = { idle: 0.03, listening: 0.034, thinki
 /** Orb swirl pace per mood. */
 const ORB_PACE: Record<Mood, number> = { idle: 1, listening: 1.4, thinking: 3, speaking: 1.6 };
 
-/** Full-screen backdrop behind everything; it is tinted by the assistant's mood, gently. */
-export function Aurora({ mood = "idle", level = 0, ...rest }: CardProps & { mood?: Mood; level?: number }) {
+/**
+ * Full-screen backdrop behind everything; it is tinted by the assistant's mood, gently, and lit by
+ * the weather outside. `sky` is the weather for the whole app: every card shows it on its glass.
+ */
+export function Aurora({ mood = "idle", level = 0, sky, ...rest }: CardProps & { mood?: Mood; level?: number; sky?: SkyParams }) {
+	const key = sky ? Object.values(sky).join(",") : "";
+	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed by the values
+	useEffect(() => setSky(sky), [key]);
 	return (
 		<Surface
 			{...rest}
@@ -41,7 +49,8 @@ export function Aurora({ mood = "idle", level = 0, ...rest }: CardProps & { mood
 			radius={0}
 			resolution={0.42}
 			easing={0.7}
-			phases={{ u_phase: AURORA_PACE[mood] }}
+			weather={0}
+			phases={{ u_phase: AURORA_PACE[mood] * (1 + (sky?.wind ?? 0) * 0.8) }}
 			uniforms={{ u_mood: moodWeights(mood), u_energy: ENERGY[mood], u_level: level }}
 		/>
 	);
@@ -55,6 +64,7 @@ export function Orb({ mood = "idle", level = 0, ...rest }: CardProps & { mood?: 
 			effect={ORB}
 			html={false}
 			reveal={false}
+			weather={0}
 			rim={0}
 			radius={0}
 			easing={4}
@@ -142,56 +152,13 @@ export function ThermalRing({ current, target, mode, ...rest }: CardProps & { cu
 	return <Surface {...rest} effect={THERMAL} uniforms={{ u_current: current, u_target: target, u_heat: mode === "heat" ? 1 : mode === "cool" ? -1 : 0 }} />;
 }
 
-export interface SkyParams {
-	day: number;
-	clouds: number;
-	rain: number;
-	snow: number;
-	fog: number;
-	storm: number;
-	wind: number;
-}
-
-/** Home Assistant weather conditions → sky parameters. */
-export function skyFor(condition: string, isDay = true): SkyParams {
-	const p: SkyParams = { day: isDay ? 1 : 0, clouds: 0.1, rain: 0, snow: 0, fog: 0, storm: 0, wind: 0 };
-	switch (condition) {
-		case "clear-night":
-			return { ...p, day: 0 };
-		case "partlycloudy":
-			return { ...p, clouds: 0.5 };
-		case "cloudy":
-			return { ...p, clouds: 0.9 };
-		case "fog":
-			return { ...p, clouds: 0.6, fog: 1 };
-		case "rainy":
-			return { ...p, clouds: 0.9, rain: 0.7 };
-		case "pouring":
-			return { ...p, clouds: 1, rain: 1, wind: 0.6 };
-		case "lightning":
-		case "lightning-rainy":
-			return { ...p, clouds: 1, rain: condition === "lightning" ? 0.2 : 0.8, storm: 1, wind: 0.5 };
-		case "snowy":
-			return { ...p, clouds: 0.85, snow: 1 };
-		case "snowy-rainy":
-		case "hail":
-			return { ...p, clouds: 0.9, snow: 0.6, rain: 0.5 };
-		case "windy":
-		case "windy-variant":
-			return { ...p, clouds: 0.45, wind: 1 };
-		case "exceptional":
-			return { ...p, clouds: 1, storm: 0.6, wind: 1 };
-		default:
-			return p;
-	}
-}
-
 /** A live sky (sun, moon, stars, clouds, rain beading on the glass, snow, fog, lightning). */
 export function SkyPanel({ sky, ...rest }: CardProps & { sky: SkyParams }) {
 	return (
 		<Surface
 			{...rest}
 			effect={SKY}
+			weather={0}
 			uniforms={{ u_day: sky.day, u_clouds: sky.clouds, u_rain: sky.rain, u_snow: sky.snow, u_fog: sky.fog, u_storm: sky.storm, u_wind: sky.wind }}
 		/>
 	);
@@ -213,7 +180,7 @@ export function GlassPanel({ lens = 1, ...rest }: CardProps & { lens?: number })
 }
 
 export const LIBRARY = [
-	{ name: "Aurora", about: "Full-screen soft warm light; the mood tints it, gently." },
+	{ name: "Aurora", about: "Full-screen soft warm light; the mood tints it, the weather outside lights it." },
 	{ name: "Orb", about: "Warm agent presence that listens, thinks and speaks." },
 	{ name: "GlowPanel", about: "Volumetric light in real colours; lights the HTML inside." },
 	{ name: "FillPanel", about: "Liquid that floods the card when on; ripples on tap." },

@@ -1,6 +1,7 @@
 import { type CSSProperties, type HTMLAttributes, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createProgram, HTML_MODE, hexToRgb, onFrame, REDUCED_MOTION, setUniform, syncGeometry, type UniformValue, uploadElement, WEBGL2 } from "./engine";
 import { fragment } from "./glsl";
+import { weatherUniforms } from "./weather";
 
 /** One clock for every surface, so click times and u_time agree. */
 const EPOCH = performance.now();
@@ -32,6 +33,11 @@ export interface SurfaceProps extends Omit<HTMLAttributes<HTMLDivElement>, "chil
 	revealDelay?: number;
 	/** Backing-store resolution relative to device pixels (lower for big, soft effects). */
 	resolution?: number;
+	/**
+	 * How much the weather outside shows on this pane of glass (rain beading, frost creeping in,
+	 * lightning in the rim, sun glinting). Default 1; 0 for surfaces that draw weather themselves.
+	 */
+	weather?: number;
 	/** Dissolve out, then call `onLeft`. */
 	leaving?: boolean;
 	onLeft?: () => void;
@@ -61,6 +67,7 @@ export function Surface({
 	reveal = true,
 	revealDelay = 0,
 	resolution = 1,
+	weather = 1,
 	leaving = false,
 	onLeft,
 	className,
@@ -75,8 +82,8 @@ export function Surface({
 	const [failed, setFailed] = useState(!WEBGL2);
 	const useHtml = html && HTML_MODE === "html-in-canvas" && !failed;
 
-	const live = useRef({ uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay });
-	live.current = { uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay };
+	const live = useRef({ uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay, weather });
+	live.current = { uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay, weather };
 
 	useLayoutEffect(() => {
 		const el = wrapRef.current!;
@@ -251,6 +258,10 @@ export function Surface({
 			setUniform(program, "u_accent", typeof L.accent === "string" || !L.accent ? hexToRgb(L.accent as string | undefined) : L.accent);
 			setUniform(program, "u_html", useHtml && s.hasTexture ? 1 : 0);
 			setUniform(program, "u_clicks", { vec: 4, data: s.clicks });
+			const wu = weatherUniforms(t);
+			setUniform(program, "u_wx", { vec: 4, data: wu.wx });
+			setUniform(program, "u_wx2", { vec: 4, data: wu.wx2 });
+			setUniform(program, "u_wxfx", L.weather);
 			for (const [name, value] of Object.entries(s.phase)) setUniform(program, name, value);
 			for (const [name, value] of Object.entries(L.uniforms ?? {})) {
 				if (L.snap?.includes(name)) setUniform(program, name, value);

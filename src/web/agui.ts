@@ -142,10 +142,30 @@ export class AguiRunner {
 	}
 }
 
+/**
+ * The weather outside, reduced to what the web app needs to set its atmosphere: the whole
+ * screen (backdrop and every card) shows it, not just a weather widget.
+ */
+export interface Ambient {
+	/** Home Assistant weather condition (sunny, rainy, …); absent when only the sun is known. */
+	condition?: string;
+	/** Whether the sun is up (sun.sun); absent when unknown, and the browser uses its clock. */
+	day?: boolean;
+	temperature?: number;
+	temperatureUnit?: string;
+	humidity?: number;
+	windSpeed?: number;
+	windSpeedUnit?: string;
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+
 /** The state every screen shares, kept in sync with AG-UI `STATE_SNAPSHOT` / `STATE_DELTA`. */
 export interface LiveSnapshot {
 	dashboard: DashboardService["store"]["value"];
 	entities: Record<string, EntityState>;
+	ambient: Ambient | null;
 	voice: { state: string; muted: boolean };
 	confirmations: unknown[];
 	ha: { configured: boolean; connected: boolean; error?: string };
@@ -166,16 +186,20 @@ export class LiveState {
 	constructor(
 		private readonly pipeline: VoicePipeline,
 		private readonly dashboard?: DashboardService,
+		/** `web.weather`: "auto", "off" or a weather entity id. */
+		private readonly weather = "auto",
 	) {
 		this.snapshot = {
 			dashboard: dashboard?.store.value ?? { title: "", widgets: [], updatedAt: 0 },
 			entities: {},
+			ambient: null,
 			voice: { state: pipeline.currentState, muted: pipeline.isMuted },
 			confirmations: pipeline.confirmations.pending,
 			ha: { configured: !!dashboard?.live, connected: !!dashboard?.live?.connected },
 		};
 		this.wire();
 		this.refreshEntities();
+		this.snapshot = { ...this.snapshot, ambient: this.computeAmbient() };
 	}
 
 	get value(): LiveSnapshot {
@@ -220,10 +244,14 @@ export class LiveState {
 			if (!shown().has(id)) return;
 			this.patch([state ? { op: "add", path: pointer("entities", id), value: state } : { op: "remove", path: pointer("entities", id) }]);
 		});
+		on(live as never, "change", (id: string) => {
+			if (id === "sun.sun" || id === this.weatherId()) this.patch(this.ambientOps());
+		});
 		const syncHa = () => {
 			this.patch([
 				{ op: "replace", path: "/ha", value: { configured: true, connected: live.connected, ...(live.lastError ? { error: live.lastError } : {}) } },
 				...this.entityOps(true),
+				...this.ambientOps(),
 			]);
 		};
 		on(live as never, "ready", syncHa);
@@ -241,6 +269,39 @@ export class LiveState {
 			if (s && (all || !(id in this.snapshot.entities))) ops.push({ op: "add", path: pointer("entities", id), value: s });
 		}
 		return ops;
+	}
+
+	private weatherId(): string | undefined {
+		if (this.weather === "off") return undefined;
+		return this.weather === "auto" ? this.dashboard?.live?.firstOf("weather") : this.weather;
+	}
+
+	/** The weather and the sun, outside the dashboard's entity scope (see `HaLive.peek`). */
+	private computeAmbient(): Ambient | null {
+		const live = this.dashboard?.live;
+		if (!live || this.weather === "off") return null;
+		const id = this.weatherId();
+		const w = id ? live.peek(id) : undefined;
+		const sun = live.peek("sun.sun");
+		const known = (s?: EntityState) => s && !["unavailable", "unknown"].includes(s.state);
+		if (!known(w) && !known(sun)) return null;
+		const a = known(w) ? w!.attributes : {};
+		const out: Ambient = {
+			condition: known(w) ? w!.state : undefined,
+			day: known(sun) ? sun!.state === "above_horizon" : undefined,
+			temperature: num(a.temperature),
+			temperatureUnit: str(a.temperature_unit),
+			humidity: num(a.humidity),
+			windSpeed: num(a.wind_speed),
+			windSpeedUnit: str(a.wind_speed_unit),
+		};
+		// JSON drops undefined anyway; dropping it here keeps the change check exact.
+		return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as Ambient;
+	}
+
+	private ambientOps(): PatchOp[] {
+		const next = this.computeAmbient();
+		return JSON.stringify(next) === JSON.stringify(this.snapshot.ambient) ? [] : [{ op: "replace", path: "/ambient", value: next }];
 	}
 
 	private refreshEntities(): void {
@@ -268,6 +329,7 @@ export class LiveState {
 	subscribe(req: IncomingMessage, res: ServerResponse): void {
 		openSse(res);
 		this.refreshEntities();
+		this.snapshot = { ...this.snapshot, ambient: this.computeAmbient() };
 		res.write(sse({ type: EventType.STATE_SNAPSHOT, snapshot: this.snapshot, timestamp: Date.now() } as AGUIEvent));
 		this.clients.add(res);
 		const ping = setInterval(() => res.write(": ping\n\n"), 20000);

@@ -141,7 +141,7 @@ export class WebPanel {
 		this.mcp = opts.mcp;
 		this.pipeline = opts.pipeline;
 		this.dashboard = opts.dashboard;
-		this.live = new LiveState(opts.pipeline, opts.dashboard);
+		this.live = new LiveState(opts.pipeline, opts.dashboard, this.config.web.weather);
 		this.agui = new AguiRunner(opts.pipeline, () => {
 			this.agent.reset();
 			this.hub.publish("reset", {});

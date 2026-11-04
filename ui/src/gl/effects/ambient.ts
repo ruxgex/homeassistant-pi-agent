@@ -38,8 +38,8 @@ vec4 effect(vec2 uv, vec2 px) {
   cloudC *= 0.72 + 0.38 * smoothstep(0.3, 0.9, c2);
   sky = mix(sky, cloudC, cl * 0.92);
 
-  float ft = floor(t * 0.7);
-  float flash = step(0.78, hash12(vec2(ft, 7.0))) * exp(-fract(t * 0.7) * 10.0) * u_storm;
+  // The same lightning as the rest of the screen (gl/weather.ts), so the sky and the room flash together.
+  float flash = u_wx2.w * smoothstep(0.0, 0.5, u_storm);
   sky += vec3(0.8, 0.85, 1.0) * flash * 0.9;
 
   float fogN = fbm(vec2(uv.x * 2.0 + t * 0.03, uv.y * 6.0));

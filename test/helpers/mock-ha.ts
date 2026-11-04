@@ -39,6 +39,12 @@ export async function startMockHomeAssistant() {
 		"lock.front_door": { state: "locked", attributes: { friendly_name: "Front door" } },
 		"cover.garage": { state: "closed", attributes: { friendly_name: "Garage door", device_class: "garage" } },
 		"sensor.secret": { state: "42", attributes: { friendly_name: "Not exposed" } },
+		// Not exposed either: the web app still reads them for its ambient weather.
+		"weather.forecast_home": {
+			state: "rainy",
+			attributes: { friendly_name: "Forecast Home", temperature: 11.4, temperature_unit: "°C", humidity: 82, wind_speed: 14, wind_speed_unit: "km/h" },
+		},
+		"sun.sun": { state: "above_horizon", attributes: { friendly_name: "Sun" } },
 	};
 	/** Service calls received over the WebSocket API. */
 	const serviceCalls: { domain: string; service: string; data: unknown; target: unknown }[] = [];
@@ -173,7 +179,7 @@ export async function startMockHomeAssistant() {
 				else if (msg.type === "config/area_registry/list")
 					send({ id: msg.id, type: "result", success: true, result: [{ area_id: "living_room", name: "Living room" }, { area_id: "kitchen", name: "Kitchen" }] });
 				else if (msg.type === "homeassistant/expose_entity/list")
-					send({ id: msg.id, type: "result", success: true, result: { exposed_entities: Object.fromEntries(Object.keys(states).filter((id) => id !== "sensor.secret").map((id) => [id, { conversation: true }])) } });
+					send({ id: msg.id, type: "result", success: true, result: { exposed_entities: Object.fromEntries(Object.keys(states).filter((id) => id !== "sensor.secret" && !id.startsWith("weather.") && id !== "sun.sun").map((id) => [id, { conversation: true }])) } });
 				else if (msg.type === "subscribe_events") {
 					const sub = (event: unknown) => send({ id: msg.id, type: "event", event });
 					subscribers.add(sub);

@@ -1,10 +1,12 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { useAmbientSky } from "./ambient";
 import { ApiError, api } from "./api";
 import { newId, Chat } from "./chat/Chat";
 import { Aurora, HTML_MODE, type Mood, Orb } from "./components";
 import { Gallery } from "./Gallery";
 import { connectLive, useLive } from "./live";
 import { Dashboard } from "./widgets/Dashboard";
+import { fmtNumber, WEATHER_WORDS } from "./widgets/format";
 
 function useHash(): string {
 	const [hash, setHash] = useState(location.hash);
@@ -72,6 +74,8 @@ function Home() {
 	const widgets = dashboard?.widgets ?? [];
 	const mood = (snapshot?.voice.state ?? "idle") as Mood;
 	const ha = snapshot?.ha;
+	const { ambient, sky } = useAmbientSky();
+	const outside = ambient?.condition ? (WEATHER_WORDS[ambient.condition] ?? ambient.condition.replace(/[-_]/g, " ")) : undefined;
 
 	useEffect(() => {
 		document.title = dashboard?.title ? `${dashboard.title} · Casa` : "Casa";
@@ -82,15 +86,29 @@ function Home() {
 
 	return (
 		<div className={`app ${widgets.length ? "has-widgets" : "is-empty"}`}>
-			<Aurora className="backdrop" mood={mood} level={level} />
+			<Aurora className="backdrop" mood={mood} level={level} sky={sky} />
 			<header className="top">
 				<div className="brand">
 					<h1>{dashboard?.title || "Casa"}</h1>
 					{dashboard?.subtitle ? <p>{dashboard.subtitle}</p> : null}
 				</div>
-				<button type="button" className={`status ${status}`} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
-					<i />
-				</button>
+				<div className="top-side">
+					{outside || ambient?.temperature !== undefined ? (
+						// The screen itself shows the weather; this says it in words, and asks for more on tap.
+						<button type="button" className="outside" title="Ask about the weather" onClick={() => ask("What's the weather like?")}>
+							{ambient?.temperature !== undefined ? (
+								<b>
+									{fmtNumber(ambient.temperature, 0)}
+									{ambient.temperatureUnit?.startsWith("°") ? "°" : (ambient.temperatureUnit ?? "°")}
+								</b>
+							) : null}
+							{outside ? <span>{outside}</span> : null}
+						</button>
+					) : null}
+					<button type="button" className={`status ${status}`} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+						<i />
+					</button>
+				</div>
 				{menu ? (
 					<div className="menu" role="menu" onClick={() => setMenu(false)}>
 						<button

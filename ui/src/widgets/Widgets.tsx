@@ -1,4 +1,5 @@
 import { type PointerEvent as RPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { isDaytime, useClockDay } from "../ambient";
 import { api } from "../api";
 import {
 	FillPanel,
@@ -412,8 +413,9 @@ function WeatherWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) 
 	const s = useEntity(widget.entities[0]);
 	const a = s?.attributes ?? {};
 	const sun = useLive((x) => x.snapshot?.entities["sun.sun"]);
-	const hour = new Date().getHours();
-	const isDay = sun ? sun.state === "above_horizon" : hour >= 7 && hour < 20;
+	const ambient = useLive((x) => x.snapshot?.ambient);
+	const clock = useClockDay();
+	const isDay = sun ? sun.state === "above_horizon" : isDaytime(ambient, clock);
 	const cond = s?.state ?? "sunny";
 	return (
 		<SkyPanel {...c} accent={widget.accent ?? "#a9c6dc"} sky={skyFor(cond === "sunny" && !isDay ? "clear-night" : cond, isDay && cond !== "clear-night")}>

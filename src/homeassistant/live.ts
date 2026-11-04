@@ -112,7 +112,7 @@ interface RegistryEntity {
  * `state_changed` events), area names and which entities are exposed to Assist. With scope
  * `exposed` (the default), the dashboard only sees what the voice agent may see.
  */
-export class HaLive extends EventEmitter<{ state: [string, EntityState | undefined]; ready: []; disconnected: [] }> {
+export class HaLive extends EventEmitter<{ state: [string, EntityState | undefined]; change: [string]; ready: []; disconnected: [] }> {
 	private readonly ws: HaWebSocket;
 	private readonly states = new Map<string, EntityState>();
 	private areas = new Map<string, string>();
@@ -197,6 +197,7 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 			if (data.new_state) this.states.set(data.entity_id, this.convert(data.new_state));
 			else this.states.delete(data.entity_id);
 			if (this.inScope(data.entity_id)) this.emit("state", data.entity_id, this.states.get(data.entity_id));
+			this.emit("change", data.entity_id);
 		});
 		this.retryDelay = 2000;
 		this.lastError = undefined;
@@ -228,6 +229,25 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 
 	get(entityId: string): EntityState | undefined {
 		return this.inScope(entityId) ? this.states.get(entityId) : undefined;
+	}
+
+	/**
+	 * Any entity's state, in scope or not. Only for the ambient weather and sun, which the web app
+	 * reduces to a handful of harmless fields; everything else goes through `get`.
+	 */
+	peek(entityId: string): EntityState | undefined {
+		return this.states.get(entityId);
+	}
+
+	/** The first entity of a domain, preferring ones in scope. */
+	firstOf(domain: string): string | undefined {
+		let fallback: string | undefined;
+		for (const id of [...this.states.keys()].sort()) {
+			if (!id.startsWith(`${domain}.`)) continue;
+			if (this.inScope(id)) return id;
+			fallback ??= id;
+		}
+		return fallback;
 	}
 
 	/** Search entities in scope by words in the id, name or area; optionally by domain or area. */
