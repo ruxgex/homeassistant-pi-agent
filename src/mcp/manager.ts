@@ -54,6 +54,8 @@ export class McpConnection {
 	tools: RemoteTool[] = [];
 	prompts: string[] = [];
 	instructions?: string;
+	/** Message of the last failed connection attempt, cleared on success. */
+	lastError?: string;
 	onToolsChanged?: () => void;
 
 	constructor(
@@ -219,8 +221,10 @@ export class McpManager {
 			this.connections.map(async (c) => {
 				try {
 					await c.connect();
+					c.lastError = undefined;
 					return { name: c.name, tools: c.tools.length };
 				} catch (err) {
+					c.lastError = (err as Error).message;
 					log.error((err as Error).message);
 					return { name: c.name, tools: 0, error: (err as Error).message };
 				}

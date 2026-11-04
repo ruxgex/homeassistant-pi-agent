@@ -1,5 +1,6 @@
 export * from "./agent/approval-server.js";
 export * from "./agent/claude-cli.js";
+export * from "./agent/confirm.js";
 export * from "./agent/home-agent.js";
 export * from "./agent/prompt.js";
 export * from "./config/load.js";
@@ -17,3 +18,5 @@ export * from "./voice/wakeword/openwakeword.js";
 export * from "./voice/wakeword/types.js";
 export * from "./voice/wakeword/wyoming.js";
 export * from "./voice/wyoming/client.js";
+export * from "./web/events.js";
+export * from "./web/server.js";

@@ -132,7 +132,7 @@ class MarkerWake implements WakeWordDetector {
 }
 
 describe("VoicePipeline", () => {
-	function setup(replies: string[], transcripts: string[]) {
+	function setup(replies: string[], transcripts: string[], onAsk?: (agent: HomeAgent) => Promise<void>) {
 		const config = buildConfig({ voice: { stt: { provider: "wyoming" }, audio: { chime: false }, listen: { startTimeoutSec: 1, silenceSec: 0.3 } } });
 		const asked: string[] = [];
 		const spoken: string[] = [];
@@ -141,6 +141,7 @@ describe("VoicePipeline", () => {
 			confirm: undefined,
 			ask: async (text: string): Promise<AskResult> => {
 				asked.push(text);
+				await onAsk?.(agent);
 				return { text: replies.shift() ?? "ok", model: "faux/x", toolCalls: [] };
 			},
 			abort() {},
@@ -158,7 +159,7 @@ describe("VoicePipeline", () => {
 			speaker: { play: async () => {} } as unknown as Speaker,
 		});
 		pipeline.on("state", (s) => states.push(s));
-		return { pipeline, asked, spoken, states };
+		return { pipeline, asked, spoken, states, agent };
 	}
 
 	const waitFor = async (cond: () => boolean) => {
@@ -208,5 +209,49 @@ describe("VoicePipeline", () => {
 		pipeline.enqueue(silence(1.2));
 		await waitFor(() => pipeline.currentState === "idle");
 		expect(asked).toEqual([]);
+	});
+
+	const wakeFrame = () => {
+		const wake = silence(0.08);
+		wake[0] = 12345;
+		return wake;
+	};
+
+	it("ignores the wake word while muted", async () => {
+		const { pipeline } = setup([], []);
+		pipeline.setMuted(true);
+		pipeline.enqueue(wakeFrame());
+		await new Promise((r) => setTimeout(r, 30));
+		expect(pipeline.currentState).toBe("idle");
+		pipeline.setMuted(false);
+		pipeline.enqueue(wakeFrame());
+		await waitFor(() => pipeline.currentState === "listening");
+	});
+
+	it("handles typed requests and refuses to overlap them", async () => {
+		let release!: () => void;
+		const { pipeline, spoken } = setup(["Done."], [], () => new Promise<void>((r) => (release = r)));
+		const run = pipeline.runText("lights off", { speak: true });
+		expect(pipeline.currentState).toBe("thinking");
+		await expect(pipeline.runText("again")).rejects.toThrow(/busy/);
+		release();
+		expect((await run).text).toBe("Done.");
+		expect(spoken).toEqual(["Done."]);
+		expect(pipeline.currentState).toBe("idle");
+	});
+
+	it("lets the panel answer a spoken confirmation", async () => {
+		let approved: boolean | undefined;
+		const { pipeline, spoken } = setup(["ok"], ["turn off the lights"], async (agent) => {
+			approved = await agent.confirm!({ toolName: "HassTurnOff", label: "HassTurnOff", args: { name: "lights" } });
+		});
+		pipeline.confirmations.on("request", (c) => setTimeout(() => pipeline.confirmations.answer(c.id, true), 20));
+		pipeline.enqueue(wakeFrame());
+		await waitFor(() => pipeline.currentState === "listening");
+		say(pipeline);
+		await waitFor(() => approved !== undefined);
+		expect(approved).toBe(true);
+		expect(spoken[0]).toBe("Should I turn off lights?");
+		await waitFor(() => pipeline.currentState === "idle");
 	});
 });

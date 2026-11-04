@@ -12,6 +12,7 @@ Casa is a small, self-hosted voice assistant/agent harness:
 - **openWakeWord built in.** A native TypeScript port of the openWakeWord pipeline runs on ONNX Runtime. It is verified frame-by-frame against the Python reference and works with stock and custom-trained models (e.g. "hey casa"). Alternatively, stream to a Wyoming openWakeWord service.
 - **Microphone pipeline:** wake word → capture until silence → STT → agent → TTS. It has follow-up turns (no wake word needed when the agent asks a question), barge-in, chimes and spoken confirmations.
 - **Pluggable speech:** STT and TTS can be Wyoming (faster-whisper, piper), Home Assistant's own STT/TTS entities, any OpenAI-compatible API, or a local command.
+- **Web control panel:** watch the assistant live from any browser on your network, chat or push-to-talk when the wake word fails, approve confirmations, and test STT, TTS, speaker and wake word separately.
 
 ```
  mic ─► openWakeWord ─► VAD ─► STT ─►┌──────── claude -p (Claude Code) ────────┐─► TTS ─► speaker
@@ -61,6 +62,15 @@ node dist/cli.js voice                                  # wake word + microphone
 ```
 
 `npm link` installs the `casa` command globally.
+
+### 3. Open the control panel
+
+```bash
+node dist/cli.js web          # panel + voice (if voice.stt is set) → http://<pi-address>:8765
+node dist/cli.js voice --web  # same thing, starting from voice mode
+```
+
+See [Web control panel](#web-control-panel) below.
 
 ## Claude Code
 
@@ -176,6 +186,41 @@ Set `language: it` (or `de`, `fr`, `es`, …) to make the agent reply in that la
 - **Output:** `aplay` / `afplay` / `ffplay` / `mpv` / `mpg123`, or `voice.audio.outputCommand` (`{file}` = audio file).
 - **End of speech:** detected by an adaptive energy VAD. Tune it under `voice.listen` (`silenceSec`, `energyRatio`, `minEnergy`).
 
+## Web control panel
+
+A small built-in web app (no extra dependencies, works offline on your LAN) to see what happens and to keep the assistant usable when a component misbehaves. Start it with `casa web`, with `casa voice --web`, or set `web.enabled: true` so `casa voice` (and the systemd service) always runs it.
+
+```yaml
+web:
+  enabled: true
+  host: 0.0.0.0        # 127.0.0.1 = this machine only
+  port: 8765
+  token: ${CASA_WEB_TOKEN}   # password, strongly recommended
+```
+
+| Tab | What it does |
+|---|---|
+| **Live** | Live timeline: wake word, recordings, transcripts, tool calls with arguments and results, replies (streamed), errors. A text box sends requests (optionally spoken on the device), the ● button records from the browser's microphone. **Talk now** starts listening on the device as if the wake word had been heard (and interrupts a spoken reply). Microphone level meter (red mark = `voice.listen.minEnergy`), live wake word scores, the last recording to play back or re-transcribe, model switch and "new conversation". Tool confirmations show up as **Allow / Decline** buttons; during voice conversations they are also asked out loud and the first answer wins. |
+| **Test** | Each component on its own: TTS (play on the device or in the browser, with timing), STT (record in the browser or upload any audio file), speaker chimes, wake word scores against the threshold. |
+| **Tools** | MCP servers with connection status and every tool with its policy (allowed / confirm / denied). Click a tool to run it with JSON arguments. **Reconnect** reconnects all servers. |
+| **Logs** | Live log stream with filter and level; change the server log level at runtime. |
+| **Settings** | Status (uptime, providers, models) and the effective configuration with secrets hidden. |
+
+Header buttons: **Mute wake word** (the microphone keeps running for push-to-talk) and **Stop** (stops speaking, listening, the current request and pending confirmations).
+
+Fallbacks, so the panel stays useful when something is broken:
+
+- **Wake word broken** (model missing, ONNX runtime unavailable, Wyoming service down): with the panel on, Casa starts anyway and logs the error; use **Talk now** or type.
+- **Microphone broken:** type requests, or record them in the browser.
+- **STT not configured / failing:** type requests; `casa web` runs without voice when `voice.stt` is missing (`--no-voice` forces that).
+- **TTS broken:** replies are always shown in the timeline; untick "Speak the reply on the device".
+
+Notes:
+
+- Browsers only allow microphone recording on HTTPS or `localhost`. Over plain `http://<pi>:8765` the ● buttons are disabled; uploading an audio file and **Talk now** (device microphone) still work. For browser recording, put the panel behind an HTTPS reverse proxy (e.g. Caddy, or HA's NGINX add-on).
+- Without `web.token`, anyone on your network can control the assistant. With it, the panel asks for the password once and keeps an HttpOnly cookie; API clients can send `Authorization: Bearer <token>`.
+- Everything the panel does is also available as a JSON API (`/api/status`, `/api/chat`, `/api/tts`, `/api/stt`, `/api/voice/trigger`, …) with a Server-Sent Events stream at `/api/events`. POST requests need the header `X-Casa: 1`.
+
 ## Running it
 
 ### Docker
@@ -185,11 +230,11 @@ mkdir -p config && cp config.example.yaml config/config.yaml && cp .env.example 
 docker compose up -d --build     # casa + wyoming-whisper + wyoming-piper
 ```
 
-The image includes Claude Code. Set `CLAUDE_CODE_OAUTH_TOKEN` in `config/.env` (create it with `claude setup-token` on any machine where you're logged in). The container reads `/config/config.yaml`, keeps Claude sessions in `./data/casa`, uses the host sound card (`/dev/snd`) and host networking. Keep wake word models in `config/models/` and set `voice.wakeWord.modelDir: /config/models`.
+The image includes Claude Code. Set `CLAUDE_CODE_OAUTH_TOKEN` in `config/.env` (create it with `claude setup-token` on any machine where you're logged in). The container reads `/config/config.yaml`, keeps Claude sessions in `./data/casa`, uses the host sound card (`/dev/snd`) and host networking. Keep wake word models in `config/models/` and set `voice.wakeWord.modelDir: /config/models`. With `web.enabled: true` the control panel is on port 8765 of the host.
 
 ### Raspberry Pi / systemd
 
-On Raspberry Pi OS (64-bit), install Node 22, `alsa-utils` and Claude Code, log in to Claude Code as the service user (or set `CLAUDE_CODE_OAUTH_TOKEN` in `.env`), then build as in Quick start. Copy `deploy/casa.service` to `/etc/systemd/system/` and run `sudo systemctl enable --now casa`. openWakeWord is designed to run in real time on a Raspberry Pi 3 or newer. Run STT/TTS on the Pi via Wyoming, or offload them to HA or a cloud API.
+On Raspberry Pi OS (64-bit), install Node 22, `alsa-utils` and Claude Code, log in to Claude Code as the service user (or set `CLAUDE_CODE_OAUTH_TOKEN` in `.env`), then build as in Quick start. Copy `deploy/casa.service` to `/etc/systemd/system/` and run `sudo systemctl enable --now casa`. Set `web.enabled: true` to reach the control panel at `http://<pi>:8765`. openWakeWord is designed to run in real time on a Raspberry Pi 3 or newer. Run STT/TTS on the Pi via Wyoming, or offload them to HA or a cloud API.
 
 ## Library use
 
@@ -204,7 +249,7 @@ const { text } = await agent.ask("Is the garage door open?");
 await agent.close();
 ```
 
-`VoicePipeline` accepts custom `stt`, `tts`, `microphone`, `speaker` and wake word implementations. `pipeline.enqueue(samples)` feeds audio from any source, e.g. an ESP32 satellite.
+`VoicePipeline` accepts custom `stt`, `tts`, `microphone`, `speaker` and wake word implementations. `pipeline.enqueue(samples)` feeds audio from any source, e.g. an ESP32 satellite. `pipeline.runText()`, `runAudio()` and `trigger()` drive it without a wake word, and `new WebPanel({ config, agent, mcp, pipeline }).listen()` adds the control panel.
 
 ## Development
 
@@ -214,7 +259,7 @@ npm run typecheck
 npm test                     # vitest
 ```
 
-The test suite replaces `claude` with `test/helpers/fake-claude.mjs`, a scripted stand-in that speaks the stream-json protocol, applies Claude Code's permission flags and makes real MCP calls to an in-process mock Home Assistant server (which also mimics the conversation and WebSocket APIs). No Claude login is needed. It covers the generated command line and MCP config, the process lifecycle (pre-start, follow-ups, timeouts, restarts with `--resume`), live context, the fast path and its policy check, tool calls, spoken confirmation, errors and timeouts, plus Wyoming STT/TTS, VAD and the voice state machine. The openWakeWord port is checked against scores from the Python reference on `test/fixtures/alexa_test.wav`. That test runs when the models are present (`casa download-models` with `alexa` listed, or `OWW_MODEL_DIR=/path`).
+The test suite replaces `claude` with `test/helpers/fake-claude.mjs`, a scripted stand-in that speaks the stream-json protocol, applies Claude Code's permission flags and makes real MCP calls to an in-process mock Home Assistant server (which also mimics the conversation and WebSocket APIs). No Claude login is needed. It covers the generated command line and MCP config, the process lifecycle (pre-start, follow-ups, timeouts, restarts with `--resume`), live context, the fast path and its policy check, tool calls, spoken confirmation, errors and timeouts, plus Wyoming STT/TTS, VAD, the voice state machine and the web panel API. The openWakeWord port is checked against scores from the Python reference on `test/fixtures/alexa_test.wav`. That test runs when the models are present (`casa download-models` with `alexa` listed, or `OWW_MODEL_DIR=/path`).
 
 ## License
 

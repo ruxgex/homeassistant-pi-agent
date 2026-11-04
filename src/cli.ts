@@ -10,6 +10,8 @@ import { defaultInputCommand, Microphone } from "./voice/audio/devices.js";
 import { downloadWakeModels } from "./voice/models.js";
 import { createWakeWordDetector, VoicePipeline } from "./voice/pipeline.js";
 import { OpenWakeWord, OWW_FRAME_SAMPLES } from "./voice/wakeword/openwakeword.js";
+import { ManualWakeWord, type WakeWordDetector } from "./voice/wakeword/types.js";
+import { WebPanel } from "./web/server.js";
 
 const log = createLogger("casa");
 
@@ -18,7 +20,8 @@ const HELP = `casa — Home Assistant voice agent running on Claude Code (claude
 Usage:
   casa [chat]                 Interactive text chat with the agent
   casa ask "<request>"        Run one request and print the reply
-  casa voice                  Wake word + microphone voice assistant
+  casa voice                  Wake word + microphone voice assistant (add --web for the control panel)
+  casa web                    Web control panel (+ voice when voice.stt is configured)
   casa tools                  Connect to MCP servers and list the tools the agent may use
   casa download-models        Download openWakeWord models into voice.wakeWord.modelDir
   casa wake-test              Print live wake word scores (to tune the threshold)
@@ -27,6 +30,9 @@ Options:
   -c, --config <file>         Config file (default: ./config.yaml, $CASA_CONFIG)
   -m, --model <model>         Override the Claude model, e.g. haiku, sonnet, opus or a full model name
   -y, --yes                   Approve tool calls that need confirmation without asking
+      --web                   Also start the web control panel (same as web.enabled: true)
+      --no-voice              With "web": don't open the microphone (chat and component tests only)
+      --port <n>              Web panel port (default 8765, web.port)
   -v, --verbose               Debug logging
   -q, --quiet                 Only print errors
   -h, --help                  Show this help
@@ -34,12 +40,17 @@ Options:
 Chat commands: /reset, /model <name>, /tools, /exit
 `;
 
-function setup(values: { config?: string; model?: string; verbose?: boolean; quiet?: boolean }): Config {
+function setup(values: { config?: string; model?: string; verbose?: boolean; quiet?: boolean; port?: string }): Config {
 	const { config, path } = loadConfig(values.config);
 	const level: LogLevel = values.verbose ? "debug" : values.quiet ? "error" : (config.logLevel ?? "info");
 	setLogLevel(level);
 	log.debug(path ? `Loaded config from ${path}` : "No config file found, using defaults");
 	if (values.model) config.agent.model = values.model;
+	if (values.port) {
+		const port = Number(values.port);
+		if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigError(`Invalid --port ${values.port}`);
+		config.web.port = port;
+	}
 	return config;
 }
 
@@ -159,29 +170,64 @@ async function runAsk(config: Config, request: string, autoYes: boolean): Promis
 	}
 }
 
-async function runVoice(config: Config): Promise<void> {
+/**
+ * The always-on assistant: voice pipeline and/or web panel. With the panel running, a broken wake word,
+ * microphone or STT is reported instead of fatal, so the panel stays available to chat, use push-to-talk
+ * and test each component.
+ */
+async function runAssistant(config: Config, opts: { voice: boolean; web: boolean }): Promise<void> {
 	const ww = config.voice.wakeWord;
-	if (ww.engine === "openwakeword") {
+	let voice = opts.voice;
+	if (voice && !config.voice.stt) {
+		if (!opts.web) throw new ConfigError("Voice mode needs voice.stt in the config (openai, wyoming or homeassistant)");
+		log.warn("voice.stt is not configured: the microphone stays off. Use the panel to chat and test text-to-speech.");
+		voice = false;
+	}
+	if (voice && ww.engine === "openwakeword") {
 		// Fetch the feature extractors and stock wake words on first run; custom models must be provided.
 		await downloadWakeModels(ww.modelDir, ww.models, (m) => log.debug(m)).catch((err) => log.warn(`Could not download wake word models: ${(err as Error).message}`));
 	}
 	const mcp = await connectMcp(config);
 	const agent = new HomeAgent({ config, mcp, mode: "voice" });
 	await agent.warmUp();
-	const wake = await createWakeWordDetector(config);
-	const voice = new VoicePipeline({ config, agent, wake });
-	voice.on("error", (err) => log.error(err.message));
+	let wake: WakeWordDetector = new ManualWakeWord();
+	if (voice) {
+		try {
+			wake = await createWakeWordDetector(config);
+		} catch (err) {
+			if (!opts.web) throw err;
+			log.error(`Wake word unavailable: ${(err as Error).message}. Use push-to-talk in the web panel.`);
+		}
+	}
+	const pipeline = new VoicePipeline({ config, agent, wake });
+	pipeline.on("error", (err) => log.error(err.message));
+
+	let panel: WebPanel | undefined;
+	if (opts.web) {
+		panel = new WebPanel({ config, agent, mcp, pipeline });
+		await panel.listen();
+	}
+	if (voice) {
+		try {
+			pipeline.start();
+		} catch (err) {
+			if (!opts.web) throw err;
+			log.error(`Microphone unavailable: ${(err as Error).message}`);
+		}
+	}
+
 	const stop = async () => {
 		log.info("Shutting down");
-		await voice.stop();
+		await pipeline.stop();
+		await panel?.close();
 		await agent.close();
 		await mcp.closeAll();
 		process.exit(0);
 	};
 	process.on("SIGINT", stop);
 	process.on("SIGTERM", stop);
-	log.info(`${config.agent.name} voice assistant ready (Claude Code, ${agent.model}, ${agent.tools.length} tools)`);
-	voice.start();
+	const parts = [voice ? "voice assistant" : "", panel ? "web panel" : ""].filter(Boolean).join(" + ");
+	log.info(`${config.agent.name} ${parts} ready (Claude Code, ${agent.model}, ${agent.tools.length} tools)`);
 	await new Promise(() => {});
 }
 
@@ -240,6 +286,9 @@ async function main(): Promise<void> {
 			yes: { type: "boolean", short: "y" },
 			verbose: { type: "boolean", short: "v" },
 			quiet: { type: "boolean", short: "q" },
+			web: { type: "boolean" },
+			"no-voice": { type: "boolean" },
+			port: { type: "string" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -259,7 +308,10 @@ async function main(): Promise<void> {
 			return runAsk(config, request, !!values.yes);
 		}
 		case "voice":
-			return runVoice(config);
+			return runAssistant(config, { voice: true, web: !!values.web || config.web.enabled });
+		case "web":
+		case "panel":
+			return runAssistant(config, { voice: !values["no-voice"], web: true });
 		case "tools":
 			return runTools(config);
 		case "download-models":
