@@ -2,50 +2,43 @@ import { type Static, Type } from "typebox";
 
 const StringMap = Type.Record(Type.String(), Type.String());
 
-/**
- * A model reference. Known pi-ai providers (anthropic, openai, google, groq, openrouter, ...)
- * only need `provider` + `id`. Anything else (Ollama, LM Studio, vLLM, LiteLLM, ...) is described
- * by `api` + `baseUrl` and treated as a custom model.
- */
-export const ModelSchema = Type.Object(
-	{
-		provider: Type.String({ description: "pi-ai provider name, e.g. anthropic, openai, google, ollama" }),
-		id: Type.String({ description: "Model id, e.g. claude-haiku-4-5, gpt-5.4-mini, qwen3:8b" }),
-		apiKey: Type.Optional(Type.String()),
-		api: Type.Optional(Type.String({ description: "Wire API for custom models, e.g. openai-completions, anthropic-messages" })),
-		baseUrl: Type.Optional(Type.String()),
-		name: Type.Optional(Type.String()),
-		reasoning: Type.Optional(Type.Boolean()),
-		vision: Type.Optional(Type.Boolean()),
-		contextWindow: Type.Optional(Type.Integer({ minimum: 1 })),
-		maxTokens: Type.Optional(Type.Integer({ minimum: 1 })),
-		headers: Type.Optional(StringMap),
-		compat: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-	},
-	{ additionalProperties: false },
-);
-
-export const ThinkingSchema = Type.Union([
-	Type.Literal("off"),
-	Type.Literal("minimal"),
+export const EffortSchema = Type.Union([
 	Type.Literal("low"),
 	Type.Literal("medium"),
 	Type.Literal("high"),
 	Type.Literal("xhigh"),
+	Type.Literal("max"),
 ]);
 
+/** The agent runs on the Claude Code CLI in headless mode (`claude -p`), so it uses your Claude plan's login. */
 export const AgentSchema = Type.Object(
 	{
 		name: Type.String({ default: "Casa" }),
-		model: ModelSchema,
-		fallbackModels: Type.Array(ModelSchema, { default: [] }),
-		thinking: Type.Optional(ThinkingSchema),
+		command: Type.Array(Type.String(), {
+			minItems: 1,
+			default: ["claude"],
+			description: "How to launch Claude Code, e.g. [claude] or [/usr/local/bin/claude]",
+		}),
+		model: Type.String({ default: "haiku", description: "Claude Code model alias (haiku, sonnet, opus) or full model name" }),
+		fallbackModels: Type.Array(Type.String(), { default: [], description: "Tried in order when the model is overloaded (--fallback-model)" }),
+		effort: Type.Optional(Type.Union([EffortSchema, Type.Literal("default")], { default: "low", description: "Thinking effort (--effort); 'default' leaves it to Claude Code" })),
+		claudeMd: Type.Union([Type.String(), Type.Literal(false)], {
+			default: "",
+			description: "CLAUDE.md handbook copied into workDir. Empty: the bundled claude-workspace/CLAUDE.md; false: none",
+		}),
+		liveContext: Type.Boolean({ default: true, description: "Prefetch Home Assistant's GetLiveContext and send it with each request" }),
+		liveContextMaxChars: Type.Integer({ minimum: 0, default: 20000 }),
+		recycleIdleSec: Type.Number({ minimum: 0, default: 3600, description: "Restart the idle, pre-started Claude process this often (0: never)" }),
 		instructions: Type.Optional(Type.String({ description: "Extra instructions appended to the system prompt" })),
 		systemPrompt: Type.Optional(Type.String({ description: "Replace the built-in system prompt entirely" })),
-		maxToolCalls: Type.Integer({ minimum: 1, default: 16, description: "Hard cap on tool calls per request" }),
-		maxHistoryTurns: Type.Integer({ minimum: 1, default: 10, description: "User turns kept in context" }),
-		conversationTimeoutSec: Type.Number({ minimum: 0, default: 300, description: "Forget the conversation after this much idle time" }),
+		maxTurns: Type.Integer({ minimum: 1, default: 12, description: "Cap on model turns (tool round trips) per request (--max-turns)" }),
+		conversationTimeoutSec: Type.Number({ minimum: 0, default: 300, description: "Start a new Claude session after this much idle time" }),
 		requestTimeoutSec: Type.Number({ minimum: 1, default: 90 }),
+		workDir: Type.String({
+			default: "~/.cache/casa/claude",
+			description: "Empty working directory for Claude Code, so it does not pick up a project's CLAUDE.md or settings",
+		}),
+		extraArgs: Type.Array(Type.String(), { default: [], description: "Extra command-line arguments passed to claude" }),
 	},
 	{ additionalProperties: false, default: {} },
 );
@@ -71,8 +64,6 @@ export const McpServerSchema = Type.Object(
 		command: Type.Optional(Type.String()),
 		args: Type.Optional(Type.Array(Type.String())),
 		env: Type.Optional(StringMap),
-		cwd: Type.Optional(Type.String()),
-		prefix: Type.Optional(Type.String({ description: "Prefix for exposed tool names. Defaults to '<server>_' when several servers are configured" })),
 		includePrompts: Type.Boolean({ default: false, description: "Append the server's MCP prompts (e.g. Home Assistant's Assist prompt) to the system prompt" }),
 		timeoutSec: Type.Number({ minimum: 1, default: 30 }),
 		...ToolPolicyFields,
@@ -86,6 +77,11 @@ export const HomeAssistantSchema = Type.Object(
 		token: Type.String({ description: "Long-lived access token" }),
 		mcp: Type.Boolean({ default: true, description: "Auto-register the Home Assistant MCP server" }),
 		mcpPath: Type.String({ default: "/api/mcp" }),
+		fastPath: Type.Boolean({
+			default: false,
+			description: "Try Home Assistant's built-in intent matcher first and only fall back to Claude when it doesn't understand",
+		}),
+		fastPathAgent: Type.String({ default: "conversation.home_assistant", description: "Conversation agent used for the fast path" }),
 		...ToolPolicyFields,
 	},
 	{ additionalProperties: false },
@@ -231,7 +227,6 @@ export const ConfigSchema = Type.Object(
 	{ additionalProperties: false },
 );
 
-export type ModelConfig = Static<typeof ModelSchema>;
 export type AgentConfig = Static<typeof AgentSchema>;
 export type McpServerConfig = Static<typeof McpServerSchema>;
 export type HomeAssistantConfig = Static<typeof HomeAssistantSchema>;

@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 import { createInterface, type Interface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { getModels, getProviders } from "@mariozechner/pi-ai";
-import { type ConfirmRequest, HomeAgent } from "./agent/home-agent.js";
-import { modelLabel, parseModelRef } from "./agent/model.js";
+import { checkClaude, type ConfirmRequest, HomeAgent } from "./agent/home-agent.js";
 import { ConfigError, loadConfig } from "./config/load.js";
 import type { Config } from "./config/schema.js";
 import { McpManager } from "./mcp/manager.js";
@@ -17,7 +15,7 @@ import { WebPanel } from "./web/server.js";
 
 const log = createLogger("casa");
 
-const HELP = `casa — Home Assistant voice agent built on the pi agent harness
+const HELP = `casa — Home Assistant voice agent running on Claude Code (claude -p)
 
 Usage:
   casa [chat]                 Interactive text chat with the agent
@@ -25,13 +23,12 @@ Usage:
   casa voice                  Wake word + microphone voice assistant (add --web for the control panel)
   casa web                    Web control panel (+ voice when voice.stt is configured)
   casa tools                  Connect to MCP servers and list the tools the agent may use
-  casa models [provider]      List known model providers / models
   casa download-models        Download openWakeWord models into voice.wakeWord.modelDir
   casa wake-test              Print live wake word scores (to tune the threshold)
 
 Options:
   -c, --config <file>         Config file (default: ./config.yaml, $CASA_CONFIG)
-  -m, --model <provider/id>   Override the model, e.g. openai/gpt-5.4-mini or ollama/qwen3:8b
+  -m, --model <model>         Override the Claude model, e.g. haiku, sonnet, opus or a full model name
   -y, --yes                   Approve tool calls that need confirmation without asking
       --web                   Also start the web control panel (same as web.enabled: true)
       --no-voice              With "web": don't open the microphone (chat and component tests only)
@@ -40,7 +37,7 @@ Options:
   -q, --quiet                 Only print errors
   -h, --help                  Show this help
 
-Chat commands: /reset, /model <provider/id>, /tools, /exit
+Chat commands: /reset, /model <name>, /tools, /exit
 `;
 
 function setup(values: { config?: string; model?: string; verbose?: boolean; quiet?: boolean; port?: string }): Config {
@@ -48,7 +45,7 @@ function setup(values: { config?: string; model?: string; verbose?: boolean; qui
 	const level: LogLevel = values.verbose ? "debug" : values.quiet ? "error" : (config.logLevel ?? "info");
 	setLogLevel(level);
 	log.debug(path ? `Loaded config from ${path}` : "No config file found, using defaults");
-	if (values.model) config.agent.model = parseModelRef(values.model);
+	if (values.model) config.agent.model = values.model;
 	if (values.port) {
 		const port = Number(values.port);
 		if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigError(`Invalid --port ${values.port}`);
@@ -58,6 +55,7 @@ function setup(values: { config?: string; model?: string; verbose?: boolean; qui
 }
 
 async function connectMcp(config: Config): Promise<McpManager> {
+	log.debug(`Claude Code ${await checkClaude(config.agent.command)}`);
 	const mcp = new McpManager(config.mcpServers);
 	if (mcp.connections.length === 0) {
 		log.warn("No MCP servers configured: set `homeassistant` or `mcpServers` in the config so the agent can control your home.");
@@ -90,16 +88,18 @@ async function runChat(config: Config, autoYes: boolean): Promise<void> {
 	const mcp = await connectMcp(config);
 	let rl: Interface | undefined;
 	const agent = new HomeAgent({ config, mcp, mode: "text", confirm: terminalConfirm(() => rl, autoYes) });
+	await agent.warmUp();
 	rl = createInterface({ input: process.stdin, output: process.stdout });
-	console.log(`${config.agent.name} ready (${modelLabel(agent.model)}, ${agent.tools.length} tools). Type /exit to quit.\n`);
+	console.log(`${config.agent.name} ready (Claude Code, ${agent.model}, ${agent.tools.length} tools). Type /exit to quit.\n`);
 
 	const shutdown = async () => {
 		rl?.close();
+		await agent.close();
 		await mcp.closeAll();
 		process.exit(0);
 	};
 	rl.on("SIGINT", () => {
-		if (agent.agent.state.isStreaming) agent.abort();
+		if (agent.busy) agent.abort();
 		else void shutdown();
 	});
 
@@ -118,18 +118,14 @@ async function runChat(config: Config, autoYes: boolean): Promise<void> {
 			continue;
 		}
 		if (line === "/tools") {
-			for (const t of agent.tools) console.log(`  ${t.name}${(t as any).mcp?.decision === "confirm" ? "  (confirm)" : ""}`);
+			for (const t of agent.tools) console.log(`  ${t.name}${t.decision === "confirm" ? "  (confirm)" : ""}`);
 			console.log();
 			continue;
 		}
 		if (line.startsWith("/model")) {
 			const ref = line.slice(6).trim();
-			try {
-				if (ref) agent.setModel(parseModelRef(ref));
-				console.log(`(model: ${modelLabel(agent.model)})\n`);
-			} catch (err) {
-				console.log(`(${(err as Error).message})\n`);
-			}
+			if (ref) agent.setModel(ref);
+			console.log(`(model: ${agent.model})\n`);
 			continue;
 		}
 
@@ -146,7 +142,7 @@ async function runChat(config: Config, autoYes: boolean): Promise<void> {
 			},
 		});
 		if (result.error) process.stdout.write(`\n[error] ${result.error}`);
-		else if (!streamed) process.stdout.write(result.text);
+		else if (!streamed) process.stdout.write(result.handledBy === "homeassistant" ? `${result.text}  (Home Assistant)` : result.text);
 		process.stdout.write("\n\n");
 	}
 	await shutdown();
@@ -169,6 +165,7 @@ async function runAsk(config: Config, request: string, autoYes: boolean): Promis
 		}
 	} finally {
 		rl?.close();
+		await agent.close();
 		await mcp.closeAll();
 	}
 }
@@ -192,6 +189,7 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 	}
 	const mcp = await connectMcp(config);
 	const agent = new HomeAgent({ config, mcp, mode: "voice" });
+	await agent.warmUp();
 	let wake: WakeWordDetector = new ManualWakeWord();
 	if (voice) {
 		try {
@@ -222,40 +220,31 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 		log.info("Shutting down");
 		await pipeline.stop();
 		await panel?.close();
+		await agent.close();
 		await mcp.closeAll();
 		process.exit(0);
 	};
 	process.on("SIGINT", stop);
 	process.on("SIGTERM", stop);
 	const parts = [voice ? "voice assistant" : "", panel ? "web panel" : ""].filter(Boolean).join(" + ");
-	log.info(`${config.agent.name} ${parts} ready (${modelLabel(agent.model)}, ${agent.tools.length} tools)`);
+	log.info(`${config.agent.name} ${parts} ready (Claude Code, ${agent.model}, ${agent.tools.length} tools)`);
 	await new Promise(() => {});
 }
 
 async function runTools(config: Config): Promise<void> {
 	const mcp = new McpManager(config.mcpServers);
 	const status = await mcp.connectAll();
-	const tools = mcp.getTools();
+	const tools = mcp.listTools();
 	for (const s of status) {
 		console.log(`\n${s.name}${s.error ? `  ✗ ${s.error}` : ""}`);
 		const conn = mcp.connections.find((c) => c.name === s.name)!;
-		for (const remote of conn.tools) {
-			const exposed = tools.find((t) => t.mcp.server === s.name && t.mcp.remoteName === remote.name);
-			const tag = !exposed ? "denied " : exposed.mcp.decision === "confirm" ? "confirm" : "allowed";
-			console.log(`  [${tag}] ${exposed?.name ?? remote.name}  ${(remote.description ?? "").split("\n")[0].slice(0, 90)}`);
+		for (const t of tools.filter((t) => t.server === s.name)) {
+			const tag = t.decision === "deny" ? "denied " : t.decision === "confirm" ? "confirm" : "allowed";
+			console.log(`  [${tag}] ${t.name}  ${t.description.split("\n")[0].slice(0, 90)}`);
 		}
 		if (conn.prompts.length) console.log(`  (+${conn.prompts.length} prompt(s) added to the system prompt)`);
 	}
 	await mcp.closeAll();
-}
-
-function runModels(provider?: string): void {
-	if (!provider) {
-		console.log(getProviders().join("\n"));
-		console.log("\nLocal / custom: ollama, lmstudio, vllm, llamacpp, litellm, or any provider with api + baseUrl.");
-		return;
-	}
-	for (const m of getModels(provider as never)) console.log(`${provider}/${m.id}${m.reasoning ? "  (reasoning)" : ""}`);
 }
 
 async function runWakeTest(config: Config): Promise<void> {
@@ -308,7 +297,6 @@ async function main(): Promise<void> {
 		return;
 	}
 	const [command = "chat", ...rest] = positionals;
-	if (command === "models") return runModels(rest[0]);
 
 	const config = setup(values);
 	switch (command) {

@@ -1,4 +1,5 @@
 # Voice assistant + local speech services. Put config.yaml (and .env) in ./config.
+# Set CLAUDE_CODE_OAUTH_TOKEN in config/.env (run `claude setup-token` on any machine).
 # The agent needs the host's sound card: adjust /dev/snd and the audio group if needed.
 services:
   casa:
@@ -8,6 +9,7 @@ services:
     env_file: ./config/.env
     volumes:
       - ./config:/config
+      - ./data/casa:/data # Claude Code sessions
     devices:
       - /dev/snd:/dev/snd
     group_add:

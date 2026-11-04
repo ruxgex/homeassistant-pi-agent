@@ -5,9 +5,8 @@ import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { HomeAgent } from "../agent/home-agent.js";
-import { modelLabel, parseModelRef } from "../agent/model.js";
 import type { Config } from "../config/schema.js";
-import type { McpAgentTool, McpManager } from "../mcp/manager.js";
+import type { McpManager } from "../mcp/manager.js";
 import { addLogSink, createLogger, getLogLevel, type LogLevel, setLogLevel } from "../util/log.js";
 import { Speaker } from "../voice/audio/devices.js";
 import { decodeWav, encodeWav, toMono16k } from "../voice/audio/wav.js";
@@ -131,7 +130,13 @@ export class WebPanel {
 		on("delta", (text) => hub.publish("delta", { text }));
 		on("tool", (e) => hub.publish("tool", { ...e, result: typeof e.result === "string" ? e.result.slice(0, 4000) : e.result }));
 		on("reply", (text, result) =>
-			hub.publish("reply", { text, model: result?.model, error: result?.error, toolCalls: result?.toolCalls?.length ?? 0 }),
+			hub.publish("reply", {
+				text,
+				model: result?.model,
+				error: result?.error,
+				handledBy: result?.handledBy,
+				toolCalls: result?.toolCalls?.length ?? 0,
+			}),
 		);
 		on("muted", (muted) => hub.publish("muted", { muted }));
 		on("error", (err: Error) => hub.publish("error", { message: err.message }));
@@ -350,19 +355,19 @@ export class WebPanel {
 				return this.json(res, 200, { ok: true });
 			case "POST /api/agent/model": {
 				const { model } = await this.readJson(req);
-				if (typeof model !== "string") throw new HttpError(400, "model is required (provider/id)");
-				try {
-					this.agent.setModel(parseModelRef(model));
-				} catch (err) {
-					throw new HttpError(400, (err as Error).message);
+				if (typeof model !== "string" || !/^[\w.:\[\]-]+$/.test(model.trim())) {
+					throw new HttpError(400, "model is required: a Claude Code alias (haiku, sonnet, opus) or full model name");
 				}
-				log.info(`Model switched to ${modelLabel(this.agent.model)}`);
-				return this.json(res, 200, { model: modelLabel(this.agent.model) });
+				this.agent.setModel(model.trim());
+				log.info(`Model switched to ${this.agent.model}`);
+				return this.json(res, 200, { model: this.agent.model });
 			}
 			case "POST /api/mcp/reconnect": {
+				// Refreshes Casa's view of the servers (tool list, policy). Claude Code keeps its own connections
+				// and picks up changes when its next process starts, so start a new conversation.
 				await this.mcp.closeAll();
 				const status = await this.mcp.connectAll();
-				this.agent.refreshTools();
+				this.agent.reset();
 				log.info(`MCP reconnected: ${status.map((s) => `${s.name} ${s.error ? "✗" : `${s.tools} tools`}`).join(", ")}`);
 				return this.json(res, 200, this.toolsInfo());
 			}
@@ -390,7 +395,7 @@ export class WebPanel {
 
 	status() {
 		const voice = this.config.voice;
-		const models = [this.config.agent.model, ...this.config.agent.fallbackModels].map((m) => `${m.provider}/${m.id}`);
+		const models = [...new Set([this.config.agent.model, ...this.config.agent.fallbackModels, "haiku", "sonnet", "opus"])];
 		return {
 			name: this.config.agent.name,
 			version: this.version,
@@ -404,7 +409,8 @@ export class WebPanel {
 			wakeWord: { engine: voice.wakeWord.engine, threshold: voice.wakeWord.threshold, models: voice.wakeWord.models },
 			stt: this.pipeline.stt ? (voice.stt?.provider ?? "custom") : null,
 			tts: voice.tts?.provider ?? "none",
-			model: modelLabel(this.agent.model),
+			model: this.agent.model,
+			busy: this.agent.busy,
 			models,
 			tools: this.agent.tools.length,
 			mcp: this.mcp.connections.map((c) => ({ name: c.name, connected: c.connected, tools: c.tools.length, error: c.lastError })),
@@ -415,18 +421,19 @@ export class WebPanel {
 	}
 
 	private toolsInfo() {
-		const exposed = this.agent.tools as McpAgentTool[];
+		const tools = this.mcp.listTools();
 		return this.mcp.connections.map((conn) => ({
 			name: conn.name,
 			connected: conn.connected,
 			error: conn.lastError,
 			prompts: conn.prompts.length,
 			tools: conn.tools.map((remote) => {
-				const tool = exposed.find((t) => t.mcp?.server === conn.name && t.mcp.remoteName === remote.name);
+				const info = tools.find((t) => t.server === conn.name && t.remoteName === remote.name);
 				return {
 					name: remote.name,
-					exposedName: tool?.name,
-					decision: tool?.mcp.decision ?? "deny",
+					/** Name Claude Code uses: mcp__<server>__<tool>. */
+					exposedName: info?.name,
+					decision: info?.decision ?? "deny",
 					description: (remote.description ?? "").split("\n")[0].slice(0, 300),
 					inputSchema: remote.inputSchema,
 				};
@@ -434,21 +441,24 @@ export class WebPanel {
 		}));
 	}
 
+	/** Run a tool directly over Casa's own MCP connection (not through Claude), to test a server. */
 	private async callTool(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const { name, args } = await this.readJson(req);
 		const tool = this.agent.tools.find((t) => t.name === name);
 		if (!tool) throw new HttpError(404, `Tool ${name} is not available to the agent (denied or unknown)`);
-		const params = args && typeof args === "object" ? args : {};
+		const conn = this.mcp.connection(tool.server);
+		if (!conn) throw new HttpError(404, `MCP server ${tool.server} is not configured`);
+		const params = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
 		const started = Date.now();
-		this.hub.publish("tool", { phase: "start", toolName: tool.name, label: tool.label, args: params, source: "panel" });
+		const event = { toolName: tool.name, label: tool.label, args: params, source: "panel" };
+		this.hub.publish("tool", { ...event, phase: "start" });
 		try {
-			const result = await tool.execute("panel", params as never, undefined);
-			const text = result.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
-			this.hub.publish("tool", { phase: "end", toolName: tool.name, label: tool.label, args: params, result: text.slice(0, 4000), source: "panel" });
-			return this.json(res, 200, { ok: true, result: text, ms: Date.now() - started });
+			const { text, isError } = await conn.callTool(tool.remoteName, params);
+			this.hub.publish("tool", { ...event, phase: "end", isError, result: text.slice(0, 4000) });
+			return this.json(res, 200, { ok: !isError, result: text || "(no output)", ms: Date.now() - started });
 		} catch (err) {
 			const message = (err as Error).message;
-			this.hub.publish("tool", { phase: "end", toolName: tool.name, label: tool.label, args: params, isError: true, result: message, source: "panel" });
+			this.hub.publish("tool", { ...event, phase: "end", isError: true, result: message });
 			return this.json(res, 200, { ok: false, result: message, ms: Date.now() - started });
 		}
 	}

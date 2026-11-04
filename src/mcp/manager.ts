@@ -1,5 +1,3 @@
-import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
-import type { ImageContent, TextContent } from "@mariozechner/pi-ai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -8,21 +6,23 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { McpError, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServerConfig } from "../config/schema.js";
 import { createLogger } from "../util/log.js";
-import { decideTool, sanitizeToolName, type ToolDecision } from "./policy.js";
+import { claudeToolName, decideTool, type ToolDecision } from "./policy.js";
 
 const log = createLogger("mcp");
 
-const CLIENT_INFO = { name: "homeassistant-pi-agent", version: "0.1.0" };
+const CLIENT_INFO = { name: "casa", version: "0.2.0" };
 
-/** Metadata attached to every MCP-backed tool so the agent can apply policy and show friendly labels. */
-export interface McpToolMeta {
+/** One MCP tool as Claude Code sees it, with the policy decision for it. */
+export interface ToolInfo {
+	/** Name Claude Code gives the tool: `mcp__<server>__<tool>`. */
+	name: string;
 	server: string;
 	/** Tool name as the MCP server knows it. */
 	remoteName: string;
+	label: string;
+	description: string;
 	decision: ToolDecision;
 }
-
-export type McpAgentTool = AgentTool & { mcp: McpToolMeta };
 
 interface RemoteTool {
 	name: string;
@@ -42,40 +42,15 @@ interface McpContent {
 	name?: string;
 }
 
-/** Convert an MCP `tools/call` result into pi tool result content. */
-export function convertCallResult(result: { content?: unknown; structuredContent?: unknown; isError?: boolean; toolResult?: unknown }): {
-	content: (TextContent | ImageContent)[];
-	isError: boolean;
-} {
-	const out: (TextContent | ImageContent)[] = [];
-	const items = Array.isArray(result.content) ? (result.content as McpContent[]) : [];
-	for (const item of items) {
-		if (item.type === "text" && typeof item.text === "string") {
-			out.push({ type: "text", text: item.text });
-		} else if (item.type === "image" && item.data && item.mimeType) {
-			out.push({ type: "image", data: item.data, mimeType: item.mimeType });
-		} else if (item.type === "resource" && item.resource) {
-			out.push({ type: "text", text: item.resource.text ?? `[resource ${item.resource.uri ?? ""}]` });
-		} else if (item.type === "resource_link") {
-			out.push({ type: "text", text: `[resource ${item.name ?? ""} ${item.uri ?? ""}]` });
-		} else if (item.type === "audio") {
-			out.push({ type: "text", text: "[audio content omitted]" });
-		}
-	}
-	if (out.length === 0 && result.structuredContent !== undefined) {
-		out.push({ type: "text", text: JSON.stringify(result.structuredContent) });
-	}
-	if (out.length === 0 && result.toolResult !== undefined) {
-		out.push({ type: "text", text: JSON.stringify(result.toolResult) });
-	}
-	if (out.length === 0) out.push({ type: "text", text: "(no output)" });
-	return { content: out, isError: result.isError === true };
-}
-
-/** One connected MCP server. Reconnects lazily if the connection drops (e.g. Home Assistant restarts). */
+/**
+ * One connected MCP server. Casa only uses it to discover tools, server instructions and prompts;
+ * Claude Code opens its own connection to make the tool calls.
+ */
 export class McpConnection {
 	private client?: Client;
 	private connecting?: Promise<Client>;
+	/** Transport that worked, so Claude Code can be told which one to use when the config says `auto`. */
+	resolvedTransport?: "http" | "sse" | "stdio";
 	tools: RemoteTool[] = [];
 	prompts: string[] = [];
 	instructions?: string;
@@ -106,7 +81,6 @@ export class McpConnection {
 				command: this.config.command,
 				args: this.config.args ?? [],
 				env,
-				cwd: this.config.cwd,
 				stderr: "pipe",
 			});
 			transport.stderr?.on("data", (chunk: Buffer) => log.debug(`${this.name} stderr: ${chunk.toString().trimEnd()}`));
@@ -127,6 +101,7 @@ export class McpConnection {
 			try {
 				await client.connect(this.makeTransport(attempt), { timeout: this.config.timeoutSec * 1000 });
 				log.debug(`${this.name}: connected via ${attempt}`);
+				this.resolvedTransport = attempt;
 				client.onclose = () => {
 					if (this.client === client) {
 						log.warn(`${this.name}: connection closed, will reconnect on next use`);
@@ -195,21 +170,25 @@ export class McpConnection {
 		this.prompts = prompts;
 	}
 
-	async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
+	/** Call a tool directly (Casa uses this to prefetch Home Assistant's live context). Returns its text output. */
+	async callTool(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
 		const run = async () => {
 			const client = await this.connect();
 			return client.callTool({ name, arguments: args }, undefined, { timeout: this.config.timeoutSec * 1000, signal });
 		};
+		let res: Awaited<ReturnType<typeof run>>;
 		try {
-			return await run();
+			res = await run();
 		} catch (err) {
-			// JSON-RPC errors (bad arguments, timeouts) come from a live server: don't retry those.
-			// Anything else is a transport failure, e.g. Home Assistant restarted: reconnect once.
+			// JSON-RPC errors come from a live server: don't retry those. Anything else is a transport
+			// failure, e.g. Home Assistant restarted: reconnect once.
 			if (signal?.aborted || err instanceof McpError) throw err;
-			log.info(`${this.name}: ${(err as Error).message}; reconnecting and retrying ${name}`);
 			await this.close();
-			return run();
+			res = await run();
 		}
+		const content = Array.isArray(res.content) ? (res.content as McpContent[]) : [];
+		const text = content.map((c) => (c.type === "text" ? (c.text ?? "") : c.type === "resource" ? (c.resource?.text ?? "") : "")).join("\n");
+		return { text: text || (res.structuredContent ? JSON.stringify(res.structuredContent) : ""), isError: res.isError === true };
 	}
 
 	async close(): Promise<void> {
@@ -220,17 +199,15 @@ export class McpConnection {
 }
 
 /**
- * Connects to every configured MCP server and exposes their tools to the agent,
- * filtered by each server's allow/deny/confirm policy.
+ * Connects to every configured MCP server to discover their tools and apply each
+ * server's allow/deny/confirm policy.
  */
 export class McpManager {
 	readonly connections: McpConnection[];
-	private readonly usePrefix: boolean;
 	onToolsChanged?: () => void;
 
 	constructor(servers: Record<string, McpServerConfig>) {
 		const enabled = Object.entries(servers).filter(([, c]) => c.enabled);
-		this.usePrefix = enabled.length > 1;
 		this.connections = enabled.map(([name, cfg]) => {
 			const conn = new McpConnection(name, cfg);
 			conn.onToolsChanged = () => this.onToolsChanged?.();
@@ -255,50 +232,32 @@ export class McpManager {
 		);
 	}
 
-	private prefixFor(conn: McpConnection): string {
-		if (conn.config.prefix !== undefined) return conn.config.prefix;
-		return this.usePrefix ? `${conn.name}_` : "";
+	/** Every discovered tool, denied ones included, with its policy decision. */
+	listTools(): ToolInfo[] {
+		return this.connections.flatMap((conn) =>
+			conn.tools.map((remote) => ({
+				name: claudeToolName(conn.name, remote.name),
+				server: conn.name,
+				remoteName: remote.name,
+				label: remote.annotations?.title ?? remote.title ?? remote.name,
+				description: remote.description || remote.name,
+				decision: decideTool(remote.name, conn.config),
+			})),
+		);
 	}
 
-	/** Build pi agent tools for every allowed MCP tool. */
-	getTools(): McpAgentTool[] {
-		const tools: McpAgentTool[] = [];
-		const seen = new Set<string>();
-		for (const conn of this.connections) {
-			for (const remote of conn.tools) {
-				const decision = decideTool(remote.name, conn.config);
-				if (decision === "deny") continue;
-				let name = sanitizeToolName(`${this.prefixFor(conn)}${remote.name}`);
-				if (seen.has(name)) name = sanitizeToolName(`${conn.name}_${remote.name}`);
-				if (seen.has(name)) {
-					log.warn(`Skipping duplicate tool name ${name} from ${conn.name}`);
-					continue;
-				}
-				seen.add(name);
-				tools.push(this.toAgentTool(conn, remote, name, decision));
-			}
-		}
-		return tools;
+	/** Tools the agent may use (allowed or needing confirmation). */
+	getTools(): ToolInfo[] {
+		return this.listTools().filter((t) => t.decision !== "deny");
 	}
 
-	private toAgentTool(conn: McpConnection, remote: RemoteTool, name: string, decision: ToolDecision): McpAgentTool {
-		const schema = remote.inputSchema && typeof remote.inputSchema === "object" ? remote.inputSchema : { type: "object", properties: {} };
-		return {
-			name,
-			label: remote.annotations?.title ?? remote.title ?? remote.name,
-			description: remote.description || remote.name,
-			// MCP tools publish plain JSON Schema; pi-ai validates JSON Schema as well as TypeBox schemas.
-			parameters: { type: "object", properties: {}, ...schema } as any,
-			mcp: { server: conn.name, remoteName: remote.name, decision },
-			execute: async (_id, params, signal): Promise<AgentToolResult<McpToolMeta>> => {
-				const result = await conn.callTool(remote.name, (params ?? {}) as Record<string, unknown>, signal);
-				const { content, isError } = convertCallResult(result as any);
-				if (isError) {
-					throw new Error(content.map((c) => (c.type === "text" ? c.text : "")).join("\n") || "Tool failed");
-				}
-				return { content, details: { server: conn.name, remoteName: remote.name, decision } };
-			},
-		};
+	connection(server: string): McpConnection | undefined {
+		return this.connections.find((c) => c.name === server);
+	}
+
+	/** Transport per server for Claude Code's MCP config, as discovered when connecting. */
+	resolvedTransports(): Record<string, "http" | "sse" | "stdio"> {
+		return Object.fromEntries(this.connections.filter((c) => c.resolvedTransport).map((c) => [c.name, c.resolvedTransport!]));
 	}
 
 	/** Server instructions and prompts to fold into the system prompt. */

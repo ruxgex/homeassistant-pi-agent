@@ -243,7 +243,7 @@ tr.tool-row:hover td { background: var(--panel-2); }
 					<h2 data-i18n="agent">Agent</h2>
 					<dl class="kv" id="agentKv"></dl>
 					<div class="row" style="margin-top:10px">
-						<input type="text" id="modelInput" list="modelList" class="grow" placeholder="provider/model">
+						<input type="text" id="modelInput" list="modelList" class="grow" placeholder="haiku, sonnet, opus…">
 						<datalist id="modelList"></datalist>
 						<button id="modelBtn" data-i18n="switch">Switch</button>
 					</div>
@@ -683,7 +683,8 @@ function handle(e, replay = false) {
 			streamingBubble = null;
 			bubble.classList.remove("streaming");
 			bubble.classList.toggle("error", !!e.error);
-			bubble.replaceChildren(e.text || "…", h("span", { class: "meta" }, [e.model, e.error ? `error: ${e.error}` : null, clock(e.time)].filter(Boolean).join(" · ")));
+			const by = e.handledBy === "homeassistant" ? "Home Assistant" : e.model ? `Claude ${e.model}` : null;
+			bubble.replaceChildren(e.text || "…", h("span", { class: "meta" }, [by, e.error ? `error: ${e.error}` : null, clock(e.time)].filter(Boolean).join(" · ")));
 			if (follow) timeline.scrollTop = timeline.scrollHeight;
 			break;
 		}

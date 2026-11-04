@@ -377,6 +377,8 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 		try {
 			await this.play("wake");
 			for (let turn = 0; turn < 10; turn++) {
+				// Fetch the home's state while the user is still talking.
+				this.agent.prefetch();
 				const text = await this.hear();
 				if (!text || this.cancelled) break;
 				log.info(`You: ${text}`);
@@ -426,6 +428,8 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 		this.beginTurn("audio");
 		try {
 			this.lastUtterance = audio;
+			// Fetch the home's state while speech recognition runs.
+			this.agent.prefetch();
 			const transcript = await this.transcribe(audio);
 			if (transcript) this.emit("transcript", transcript);
 			if (!transcript || this.cancelled) return { transcript };

@@ -1,4 +1,6 @@
-import { type FauxProviderRegistration, fauxAssistantMessage, fauxToolCall, registerFauxProvider } from "@mariozechner/pi-ai";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HomeAgent } from "../src/agent/home-agent.js";
 import { buildConfig } from "../src/config/load.js";
@@ -16,8 +18,15 @@ import { HA_TOKEN, startMockHomeAssistant } from "./helpers/mock-ha.js";
 
 setLogLevel("silent");
 
+const FAKE_CLAUDE = new URL("./helpers/fake-claude.mjs", import.meta.url).pathname;
+
 let ha: Awaited<ReturnType<typeof startMockHomeAssistant>>;
-let faux: FauxProviderRegistration;
+let dir: string;
+let planFile: string;
+
+/** Script the fake `claude` (see test/helpers/fake-claude.mjs); re-read on every turn. */
+const plan = (p: { calls?: { tool: string; args?: Record<string, unknown> }[]; reply?: string; sleepMs?: number }) =>
+	writeFileSync(planFile, JSON.stringify(p));
 
 beforeAll(async () => {
 	ha = await startMockHomeAssistant();
@@ -26,11 +35,16 @@ afterAll(async () => {
 	await ha.close();
 });
 beforeEach(() => {
-	faux = registerFauxProvider({ models: [{ id: "primary" }] });
+	dir = mkdtempSync(join(tmpdir(), "casa-web-"));
+	planFile = join(dir, "plan.json");
+	process.env.FAKE_CLAUDE_PLAN_FILE = planFile;
 	ha.calls.length = 0;
-	ha.devices["kitchen lights"] = "on";
+	Object.assign(ha.devices, { "kitchen lights": "on", "living room lamp": "off", "front door": "off" });
 });
-afterEach(() => faux.unregister());
+afterEach(() => {
+	delete process.env.FAKE_CLAUDE_PLAN_FILE;
+	rmSync(dir, { recursive: true, force: true });
+});
 
 const tone = (seconds: number) => Int16Array.from({ length: Math.round(16000 * seconds) }, (_, i) => Math.round(Math.sin(i * 0.2) * 3000));
 
@@ -49,7 +63,7 @@ interface Harness {
 async function start(opts: { web?: Record<string, unknown>; confirm?: string[] } = {}): Promise<Harness> {
 	const config = buildConfig({
 		homeassistant: { url: ha.url, token: HA_TOKEN, confirm: opts.confirm ?? [] },
-		agent: { model: { provider: "faux", id: "primary", api: faux.api, baseUrl: "http://faux.invalid" } },
+		agent: { command: [process.execPath, FAKE_CLAUDE], workDir: join(dir, "work"), liveContext: false },
 		voice: { stt: { provider: "wyoming" }, tts: { provider: "wyoming" }, audio: { chime: false } },
 		web: { host: "127.0.0.1", port: 0, ...opts.web },
 	});
@@ -135,6 +149,7 @@ async function start(opts: { web?: Record<string, unknown>; confirm?: string[] }
 		close: async () => {
 			for (const s of streams) s.abort();
 			await panel.close();
+			await agent.close();
 			await mcp.closeAll();
 		},
 	};
@@ -148,7 +163,7 @@ describe("web panel", () => {
 			expect(page.status).toBe(200);
 			expect(await page.text()).toContain("<title>Casa control panel</title>");
 			const status = await (await fetch(`${h.base}/api/status`)).json();
-			expect(status).toMatchObject({ name: "Casa", state: "idle", model: "faux/primary", stt: "wyoming", tts: "wyoming", micActive: false });
+			expect(status).toMatchObject({ name: "Casa", state: "idle", model: "haiku", stt: "wyoming", tts: "wyoming", micActive: false });
 			expect(status.mcp).toEqual([{ name: "homeassistant", connected: true, tools: 4 }]);
 		} finally {
 			await h.close();
@@ -170,10 +185,7 @@ describe("web panel", () => {
 		const events = h.events();
 		try {
 			await events.waitFor((e) => e.type === "hello");
-			faux.setResponses([
-				fauxAssistantMessage([fauxToolCall("HassTurnOff", { name: "kitchen lights" })], { stopReason: "toolUse" }),
-				fauxAssistantMessage("The kitchen lights are off."),
-			]);
+			plan({ calls: [{ tool: "mcp__homeassistant__HassTurnOff", args: { name: "kitchen lights" } }], reply: "The kitchen lights are off." });
 			const res = await h.post("/api/chat", { text: "turn off the kitchen lights", speak: true });
 			expect(res.status).toBe(200);
 			expect((await res.json()).text).toBe("The kitchen lights are off.");
@@ -183,7 +195,7 @@ describe("web panel", () => {
 			const types = events.list.map((e) => e.type).filter((t) => ["request", "tool", "reply"].includes(t));
 			expect(types).toEqual(["request", "tool", "tool", "reply"]);
 			expect(events.list.find((e) => e.type === "request")).toMatchObject({ text: "turn off the kitchen lights", source: "text" });
-			expect(events.list.find((e) => e.type === "tool" && e.phase === "end")).toMatchObject({ toolName: "HassTurnOff", isError: false });
+			expect(events.list.find((e) => e.type === "tool" && e.phase === "end")).toMatchObject({ toolName: "mcp__homeassistant__HassTurnOff", label: "HassTurnOff", isError: false });
 
 			// A client connecting later gets the conversation as history.
 			const late = h.events();
@@ -199,10 +211,7 @@ describe("web panel", () => {
 		const events = h.events();
 		try {
 			await events.waitFor((e) => e.type === "hello");
-			faux.setResponses([
-				fauxAssistantMessage([fauxToolCall("HassTurnOff", { name: "kitchen lights" })], { stopReason: "toolUse" }),
-				fauxAssistantMessage("Done."),
-			]);
+			plan({ calls: [{ tool: "mcp__homeassistant__HassTurnOff", args: { name: "kitchen lights" } }], reply: "Done." });
 			const chat = h.post("/api/chat", { text: "lights off", speak: false });
 			const ask = await events.waitFor((e) => e.type === "confirm");
 			const id = (ask.confirmation as { id: string }).id;
@@ -242,7 +251,7 @@ describe("web panel", () => {
 	it("runs a request recorded in the browser and keeps it as the last utterance", async () => {
 		const h = await start();
 		try {
-			faux.setResponses([fauxAssistantMessage("Okay.")]);
+			plan({ reply: "Okay." });
 			const wav = new Uint8Array(encodeWav(tone(0.3), 16000));
 			const out = await (await h.post("/api/voice/utterance?speak=0", wav)).json();
 			expect(out.transcript).toBe("turn off the kitchen lights");
@@ -263,7 +272,8 @@ describe("web panel", () => {
 			expect(server.connected).toBe(true);
 			const decisions = Object.fromEntries(server.tools.map((t: any) => [t.name, t.decision]));
 			expect(decisions).toMatchObject({ HassTurnOff: "confirm", HassTurnOn: "allow", GetLiveContext: "allow" });
-			const run = await (await h.post("/api/tools/call", { name: "GetLiveContext", args: {} })).json();
+			expect(server.tools.find((t: any) => t.name === "HassTurnOn").exposedName).toBe("mcp__homeassistant__HassTurnOn");
+			const run = await (await h.post("/api/tools/call", { name: "mcp__homeassistant__GetLiveContext", args: {} })).json();
 			expect(run.ok).toBe(true);
 			expect(run.result).toContain("kitchen lights: on");
 			expect((await h.post("/api/tools/call", { name: "Nope" })).status).toBe(404);
@@ -279,15 +289,10 @@ describe("web panel", () => {
 			expect(ptt.status).toBe(500);
 			expect((await ptt.json()).error).toContain("microphone is not running");
 
-			let release!: () => void;
-			faux.setResponses([async () => {
-				await new Promise<void>((r) => (release = r));
-				return fauxAssistantMessage("slow");
-			}]);
+			plan({ reply: "slow", sleepMs: 400 });
 			const first = h.post("/api/chat", { text: "one", speak: false });
-			await new Promise((r) => setTimeout(r, 50));
+			await new Promise((r) => setTimeout(r, 100));
 			expect((await h.post("/api/chat", { text: "two" })).status).toBe(409);
-			release();
 			expect((await (await first).json()).text).toBe("slow");
 		} finally {
 			await h.close();

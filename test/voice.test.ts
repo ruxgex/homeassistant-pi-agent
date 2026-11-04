@@ -145,6 +145,7 @@ describe("VoicePipeline", () => {
 				return { text: replies.shift() ?? "ok", model: "faux/x", toolCalls: [] };
 			},
 			abort() {},
+			prefetch() {},
 		} as unknown as HomeAgent;
 		const tts: TextToSpeech = { speak: async (text) => void spoken.push(text) };
 		const stt = { transcribe: async () => transcripts.shift() ?? "" };
