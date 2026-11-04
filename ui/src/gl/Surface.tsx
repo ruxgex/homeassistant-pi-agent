@@ -7,6 +7,27 @@ import { weatherUniforms } from "./weather";
 const EPOCH = performance.now();
 const now = () => ((performance.now() - EPOCH) / 1000) * (REDUCED_MOTION ? 0.2 : 1);
 
+/** Integrated phase clocks: per surface, or shared by every surface that names the same `clock`. */
+interface PhaseClock {
+	phase: Record<string, number>;
+	rate: Record<string, number>;
+	/** Frame time (ms) it was last advanced to; 0 before the first frame. */
+	last: number;
+}
+const sharedClocks = new Map<string, PhaseClock>();
+
+/** Advance `clock` to frame time `t` (ms), easing each rate towards its target. Idempotent per frame. */
+function advance(clock: PhaseClock, phases: Record<string, number> | undefined, t: number): void {
+	if (clock.last === t) return;
+	const dt = clock.last ? Math.min(Math.max((t - clock.last) / 1000, 0), 0.1) : 0;
+	clock.last = t;
+	for (const [name, target] of Object.entries(phases ?? {})) {
+		const r = (clock.rate[name] ??= target);
+		clock.rate[name] = r + (target - r) * (1 - Math.exp(-dt * 1.5));
+		clock.phase[name] = (clock.phase[name] ?? 0) + dt * clock.rate[name] * (REDUCED_MOTION ? 0.2 : 1);
+	}
+}
+
 export interface SurfaceProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
 	/** GLSL defining `vec4 effect(vec2 uv, vec2 px)` (and any uniforms it declares). */
 	effect: string;
@@ -20,6 +41,12 @@ export interface SurfaceProps extends Omit<HTMLAttributes<HTMLDivElement>, "chil
 	 * makes the animation jump (multiplying u_time by a changing speed would).
 	 */
 	phases?: Record<string, number>;
+	/**
+	 * Share the `phases` with every other surface naming the same clock, so several instances of
+	 * one component (the orb in the hero and in the composer) move in step instead of each
+	 * counting from its own mount time.
+	 */
+	clock?: string;
 	/** How fast eased uniforms follow their targets (1/s). Default 7; lower is gentler. */
 	easing?: number;
 	accent?: string | [number, number, number];
@@ -59,6 +86,7 @@ export function Surface({
 	snap,
 	from,
 	phases,
+	clock,
 	easing = 7,
 	accent,
 	radius = 22,
@@ -82,8 +110,8 @@ export function Surface({
 	const [failed, setFailed] = useState(!WEBGL2);
 	const useHtml = html && HTML_MODE === "html-in-canvas" && !failed;
 
-	const live = useRef({ uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay, weather });
-	live.current = { uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay, weather };
+	const live = useRef({ uniforms, snap, from, phases, clock, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay, weather });
+	live.current = { uniforms, snap, from, phases, clock, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay, weather };
 
 	useLayoutEffect(() => {
 		const el = wrapRef.current!;
@@ -132,8 +160,7 @@ export function Surface({
 			pointerTarget: [0.5, 0.5],
 			eased: {} as Record<string, number>,
 			easedVec: {} as Record<string, number[]>,
-			phase: {} as Record<string, number>,
-			rate: {} as Record<string, number>,
+			own: { phase: {}, rate: {}, last: 0 } as PhaseClock,
 			clicks: new Float32Array(16),
 			click: 0,
 			hasTexture: false,
@@ -213,11 +240,12 @@ export function Surface({
 			}
 
 			// Phases keep advancing even off screen, so nothing jumps when a surface scrolls back in.
-			for (const [name, target] of Object.entries(L.phases ?? {})) {
-				const r = (s.rate[name] ??= target);
-				s.rate[name] = r + (target - r) * (1 - Math.exp(-dt * 1.5));
-				s.phase[name] = (s.phase[name] ?? 0) + dt * s.rate[name] * (REDUCED_MOTION ? 0.2 : 1);
+			let pc = s.own;
+			if (L.clock) {
+				pc = sharedClocks.get(L.clock) ?? { phase: {}, rate: {}, last: 0 };
+				sharedClocks.set(L.clock, pc);
 			}
+			advance(pc, L.phases, t);
 			if (!s.visible && reveal >= 1) return;
 
 			// Backing store follows the CSS size.
@@ -262,7 +290,7 @@ export function Surface({
 			setUniform(program, "u_wx", { vec: 4, data: wu.wx });
 			setUniform(program, "u_wx2", { vec: 4, data: wu.wx2 });
 			setUniform(program, "u_wxfx", L.weather);
-			for (const [name, value] of Object.entries(s.phase)) setUniform(program, name, value);
+			for (const [name, value] of Object.entries(pc.phase)) setUniform(program, name, value);
 			for (const [name, value] of Object.entries(L.uniforms ?? {})) {
 				if (L.snap?.includes(name)) setUniform(program, name, value);
 				else if (typeof value === "number") {

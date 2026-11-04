@@ -125,34 +125,58 @@ vec4 effect(vec2 uv, vec2 px) {
 }
 `;
 
-/** The agent: a warm, breathing sphere that swirls when thinking and pulses when speaking. */
+/**
+ * The agent: a warm, breathing sphere that swirls when thinking and pulses when speaking.
+ *
+ * Every motion rides one clock (u_phase, whose pace follows the mood and is shared by every orb
+ * on screen) at whole-number multiples of one breath, and every turning thing turns by the same
+ * spin, so the outline, the light inside, the colours and the halo move as one body instead of
+ * drifting in and out of step with each other.
+ */
 export const ORB = /* glsl */ `
 ${MOOD}
+// Counter-clockwise rotation by a (GLSL matrices are column-major).
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 vec4 effect(vec2 uv, vec2 px) {
+  float T = u_phase;
+  float W = 1.2;                    // one breath: ~5 s when idle
+  float breath = sin(T * W);
+  float spin = T * W * 0.2;         // the inner light turns once every five breaths
+  float talk = 0.5 + 0.5 * sin(T * W * 4.0 - 1.5708); // four syllables per breath, starting at rest
+
   vec2 c = u_size * 0.5;
   float R = min(u_size.x, u_size.y) * 0.33 * (1.0 + 0.04 * u_press);
   vec2 p = (px - c) / R;
-  float t = u_time;
   float ang = atan(p.y, p.x);
-  float wob = (noise(vec2(ang * 2.0 + t * 0.8, t * 0.5)) - 0.5) * 0.14 * (0.35 + u_mood.y * (0.6 + 4.0 * u_level) + u_mood.z * 0.7 + u_mood.w * 0.9);
-  wob += sin(ang * 3.0 + t * 2.5) * 0.035 * u_mood.w * (0.5 + 0.5 * sin(t * 7.0));
-  wob += 0.025 * sin(t * 1.3);
+  // The outline is sampled on a circle that turns with the light, so it has no seam where the
+  // angle wraps and its bumps travel with the swirl rather than against it.
+  vec2 dir = vec2(cos(ang - spin), sin(ang - spin));
+  float lively = 0.35 + u_mood.y * (0.5 + 4.0 * u_level) + u_mood.z * 0.55 + u_mood.w * 0.7;
+  float wob = (noise(dir * 1.4 + vec2(T * W * 0.3, 3.7)) - 0.5) * 0.14 * lively;
+  wob += sin(3.0 * (ang - spin)) * 0.03 * u_mood.w * talk;
+  wob += 0.022 * breath;
   float rr = length(p) - wob;
   float body = smoothstep(1.0, 0.96, rr);
   vec2 sp = p / max(1.0 + wob, 0.5);
   vec3 n = normalize(vec3(sp, sqrt(max(1.0 - dot(sp, sp), 0.0))));
-  float swirl = fbm(sp * 1.7 + n.xy * 0.9 + vec2(u_phase * 0.22, -u_phase * 0.13));
+  // The light inside turns with the spin and slowly folds over a closed loop, so it never slides off.
+  mat2 turn = rot(-spin);
+  vec2 fold = vec2(cos(T * W * 0.4), sin(T * W * 0.4)) * 0.35;
+  float swirl = fbm(turn * (sp * 1.7 + n.xy * 0.9) + fold);
   // A lamp-glass glow: brighter towards the middle, with only a soft swirl through it.
   vec3 base = mix(moodColor(0.68), moodColor(1.0), smoothstep(0.25, 0.75, swirl)) * (0.85 + 0.25 * n.z);
+  base *= 1.0 + 0.05 * breath;
   float fres = pow(1.0 - n.z, 2.2);
-  vec3 iri = palette(fres * 0.8 + swirl * 0.6 + t * 0.03, vec3(0.62, 0.52, 0.46), vec3(0.38, 0.32, 0.30), vec3(1.0), vec3(0.0, 0.12, 0.26));
+  vec3 iri = palette(fres * 0.8 + swirl * 0.6 + spin * 0.05, vec3(0.62, 0.52, 0.46), vec3(0.38, 0.32, 0.30), vec3(1.0), vec3(0.0, 0.12, 0.26));
   vec3 col = base * (0.42 + 0.72 * n.z) + iri * fres * 0.45;
   col += pow(max(dot(n, normalize(vec3(-0.45, 0.55, 0.75))), 0.0), 28.0) * vec3(1.0, 0.95, 0.86) * 0.9;
-  col += u_mood.z * vec3(0.95, 0.66, 0.78) * pow(0.5 + 0.5 * sin(ang * 2.0 - t * 3.0 + length(sp) * 7.0), 10.0) * 0.4;
+  // Thinking: two arms of light winding through, turning three times as fast as the swirl.
+  col += u_mood.z * vec3(0.95, 0.66, 0.78) * pow(0.5 + 0.5 * sin(2.0 * (ang - spin * 3.0) + length(sp) * 7.0), 10.0) * 0.4;
   float outside = max(rr - 1.0, 0.0);
   // The halo fades out before the canvas edge, or its square boundary shows as seams.
   float edge = smoothstep(0.0, 0.16, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-  float halo = exp(-outside * 4.0) * (0.22 + 0.4 * u_energy + u_level * 1.4) * (1.0 - body) * edge;
+  float glow = (0.22 + 0.4 * u_energy + u_level * 1.4) * (1.0 + 0.12 * breath + 0.15 * u_mood.w * talk);
+  float halo = exp(-outside * 4.0) * glow * (1.0 - body) * edge;
   vec4 o = vec4(col * body, body);
   o.rgb += moodColor(0.85) * halo;
   o.a = max(o.a, halo * 0.85);

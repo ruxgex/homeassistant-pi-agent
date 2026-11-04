@@ -67,7 +67,11 @@ vec4 effect(vec2 uv, vec2 px) {
 }
 `;
 
-/** A glass orb filled with liquid to the value, with caustics, bubbles and the number refracted. */
+/**
+ * A glass orb filled with liquid to the value, with caustics, bubbles and the number refracted.
+ * The slosh, the caustics, the bubbles' sway and the refraction share one rhythm (W and its
+ * harmonics), so the liquid moves as one body rather than a beat of unrelated waves.
+ */
 export const LIQUID = /* glsl */ `
 ${BASE}
 uniform float u_value;
@@ -77,9 +81,11 @@ vec4 effect(vec2 uv, vec2 px) {
   vec2 p = (px - c) / R;
   float r = length(p);
   float t = u_time;
+  float W = 1.5;                    // one slosh: ~4 s
   float level = mix(-1.0, 1.0, clamp(u_value, 0.0, 1.0));
   float tilt = (u_pointer.x - 0.5) * 0.5 * u_hover;
-  float wave = sin(p.x * 3.0 + t * 1.7) * 0.055 + sin(p.x * 7.0 - t * 2.3) * 0.025 + p.x * tilt;
+  // A standing slosh (the surface rocks about its middle) with a ripple at twice its rate.
+  float wave = p.x * 0.07 * sin(t * W) + sin(p.x * 3.0 + t * W) * 0.03 + sin(p.x * 6.0 - t * W * 2.0) * 0.012 + p.x * tilt;
   float surface = level + wave;
   float inLiquid = smoothstep(surface + 0.015, surface - 0.015, p.y);
   float inOrb = smoothstep(1.0, 0.975, r);
@@ -87,15 +93,15 @@ vec4 effect(vec2 uv, vec2 px) {
   vec3 shallow = u_accent * 0.85;
   vec3 deep = u_accent * 0.22 + vec3(0.03, 0.012, 0.0);
   vec3 lc = mix(shallow, deep, 0.35 + 0.65 * depth);
-  lc += pow(fbm(p * 3.2 + vec2(t * 0.3, -t * 0.45)), 3.0) * 1.1 * u_accent;
+  lc += pow(fbm(p * 3.2 + vec2(cos(t * W * 0.25), sin(t * W * 0.25)) * 0.6 + vec2(0.0, -t * W * 0.15)), 3.0) * 1.1 * u_accent;
   float bubbles = 0.0;
   for (int i = 0; i < 7; i++) {
     float fi = float(i);
     float x = (hash12(vec2(fi, 1.0)) - 0.5) * 1.3;
-    float speed = 0.18 + hash12(vec2(fi, 2.0)) * 0.3;
+    float speed = 0.22 + hash12(vec2(fi, 2.0)) * 0.16;
     float y = mod(t * speed + hash12(vec2(fi, 3.0)) * 2.0, 2.0) - 1.0;
     float br = 0.025 + 0.03 * hash12(vec2(fi, 4.0));
-    float d = length(p - vec2(x + sin(t * 2.0 + fi) * 0.04, y));
+    float d = length(p - vec2(x + sin(t * W * 2.0 + y * 3.0) * 0.035, y));
     bubbles += (smoothstep(br, br * 0.55, d) - smoothstep(br * 0.55, br * 0.2, d) * 0.6) * step(y, surface - 0.05);
   }
   float fres = pow(clamp(r, 0.0, 1.0), 7.0) * 0.55;
@@ -111,7 +117,7 @@ vec4 effect(vec2 uv, vec2 px) {
   vec4 orb = vec4(col + u_accent * ring, max(alpha, ring * 0.55));
   vec4 base = glassBase(uv, 0.48);
   base.rgb += u_accent * 0.06 * exp(-r * 1.2) * base.a;
-  vec2 refr = inLiquid * inOrb * vec2(sin(p.y * 11.0 + t * 2.0) * 0.006, cos(p.x * 9.0 + t * 1.6) * 0.004);
+  vec2 refr = inLiquid * inOrb * vec2(sin(p.y * 11.0 + t * W * 2.0) * 0.006, cos(p.x * 9.0 + t * W) * 0.004);
   vec4 html = content(uv + refr);
   html.rgb = mix(html.rgb, html.rgb * 1.15, inLiquid * inOrb);
   return over(html, over(orb, base));
