@@ -1,0 +1,51 @@
+/** Small helpers for Casa's JSON API. POSTs carry X-Casa: 1 (the server's CSRF guard). */
+
+export class ApiError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+async function parse<T>(res: Response): Promise<T> {
+	const body = await res.json().catch(() => ({}));
+	if (!res.ok) throw new ApiError(res.status, (body as { error?: string }).error ?? res.statusText);
+	return body as T;
+}
+
+export const getJson = <T,>(path: string) => fetch(path, { credentials: "same-origin" }).then((r) => parse<T>(r));
+
+export const postJson = <T,>(path: string, body: unknown = {}) =>
+	fetch(path, {
+		method: "POST",
+		credentials: "same-origin",
+		headers: { "Content-Type": "application/json", "X-Casa": "1" },
+		body: JSON.stringify(body),
+	}).then((r) => parse<T>(r));
+
+export interface Status {
+	name: string;
+	version: string;
+	model: string;
+	models: string[];
+	auth: boolean;
+	stt: string | null;
+	tts: string;
+	micActive: boolean;
+}
+
+export const api = {
+	status: () => getJson<Status>("/api/status"),
+	login: (token: string) => postJson("/api/login", { token }),
+	service: (entity_id: string, service: string, data: Record<string, unknown> = {}) => postJson("/api/ha/service", { entity_id, service, data }),
+	history: (entities: string[], hours: number) =>
+		getJson<{ hours: number; series: Record<string, { t: number; v: number }[]> }>(`/api/ha/history?entities=${encodeURIComponent(entities.join(","))}&hours=${hours}`),
+	removeWidget: (id?: string) => postJson("/api/dashboard/remove", id ? { id } : {}),
+	confirm: (id: string, approve: boolean) => postJson(`/api/confirm/${id}`, { approve }),
+	talk: () => postJson("/api/voice/trigger"),
+	cancel: () => postJson("/api/voice/cancel"),
+	mute: (muted: boolean) => postJson("/api/voice/mute", { muted }),
+	reset: () => postJson("/api/agent/reset"),
+};

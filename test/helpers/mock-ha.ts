@@ -31,6 +31,25 @@ export async function startMockHomeAssistant() {
 	const calls: { name: string; args: Record<string, unknown> }[] = [];
 	/** Sentences run through the built-in conversation agent (/api/conversation/process). */
 	const conversations: string[] = [];
+	/** Entity states served over the WebSocket API (get_states, state_changed events). */
+	const states: Record<string, { state: string; attributes: Record<string, unknown> }> = {
+		"light.kitchen": { state: "on", attributes: { friendly_name: "Kitchen lights", brightness: 200, rgb_color: [255, 200, 120] } },
+		"light.living_room_lamp": { state: "off", attributes: { friendly_name: "Living room lamp" } },
+		"sensor.living_temperature": { state: "21.5", attributes: { friendly_name: "Living room temperature", unit_of_measurement: "°C", device_class: "temperature" } },
+		"lock.front_door": { state: "locked", attributes: { friendly_name: "Front door" } },
+		"cover.garage": { state: "closed", attributes: { friendly_name: "Garage door", device_class: "garage" } },
+		"sensor.secret": { state: "42", attributes: { friendly_name: "Not exposed" } },
+	};
+	/** Service calls received over the WebSocket API. */
+	const serviceCalls: { domain: string; service: string; data: unknown; target: unknown }[] = [];
+	const subscribers = new Set<(event: unknown) => void>();
+	const stateObj = (id: string) => ({ entity_id: id, ...states[id], last_changed: new Date().toISOString(), last_updated: new Date().toISOString() });
+	/** Change a state and notify state_changed subscribers, like HA does. */
+	const setState = (id: string, state: string, attributes?: Record<string, unknown>) => {
+		const old = states[id] ? stateObj(id) : null;
+		states[id] = { state, attributes: attributes ?? states[id]?.attributes ?? {} };
+		for (const s of subscribers) s({ event_type: "state_changed", data: { entity_id: id, old_state: old, new_state: stateObj(id) } });
+	};
 
 	// A toy version of HA's built-in intent matcher: "turn on/off the <device>".
 	const recognize = (text: string): { intent: string; device: string } | undefined => {
@@ -121,8 +140,13 @@ export async function startMockHomeAssistant() {
 		socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
 		const send = (obj: unknown) => {
 			const payload = Buffer.from(JSON.stringify(obj));
-			const header = payload.length < 126 ? Buffer.from([0x81, payload.length]) : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 255]);
-			socket.write(Buffer.concat([header, payload]));
+			const header =
+				payload.length < 126
+					? Buffer.from([0x81, payload.length])
+					: payload.length < 65536
+						? Buffer.from([0x81, 126, payload.length >> 8, payload.length & 255])
+						: Buffer.from([0x81, 127, 0, 0, 0, 0, (payload.length >>> 24) & 255, (payload.length >> 16) & 255, (payload.length >> 8) & 255, payload.length & 255]);
+			if (!socket.destroyed) socket.write(Buffer.concat([header, payload]));
 		};
 		let buf = Buffer.alloc(0);
 		socket.on("data", (chunk: Buffer) => {
@@ -142,7 +166,31 @@ export async function startMockHomeAssistant() {
 				if (opcode === 8) return socket.end();
 				const msg = JSON.parse(data.toString("utf8"));
 				if (msg.type === "auth") send(msg.access_token === HA_TOKEN ? { type: "auth_ok" } : { type: "auth_invalid", message: "Invalid access token" });
-				else if (msg.type === "conversation/agent/homeassistant/debug") {
+				else if (msg.type === "get_states") send({ id: msg.id, type: "result", success: true, result: Object.keys(states).map(stateObj) });
+				else if (msg.type === "config/entity_registry/list")
+					send({ id: msg.id, type: "result", success: true, result: Object.keys(states).map((id) => ({ entity_id: id, area_id: id.includes("living") ? "living_room" : id.includes("kitchen") ? "kitchen" : null })) });
+				else if (msg.type === "config/device_registry/list") send({ id: msg.id, type: "result", success: true, result: [] });
+				else if (msg.type === "config/area_registry/list")
+					send({ id: msg.id, type: "result", success: true, result: [{ area_id: "living_room", name: "Living room" }, { area_id: "kitchen", name: "Kitchen" }] });
+				else if (msg.type === "homeassistant/expose_entity/list")
+					send({ id: msg.id, type: "result", success: true, result: { exposed_entities: Object.fromEntries(Object.keys(states).filter((id) => id !== "sensor.secret").map((id) => [id, { conversation: true }])) } });
+				else if (msg.type === "subscribe_events") {
+					const sub = (event: unknown) => send({ id: msg.id, type: "event", event });
+					subscribers.add(sub);
+					socket.on("close", () => subscribers.delete(sub));
+					send({ id: msg.id, type: "result", success: true, result: null });
+				} else if (msg.type === "call_service") {
+					serviceCalls.push({ domain: msg.domain, service: msg.service, data: msg.service_data, target: msg.target });
+					const id = msg.target?.entity_id;
+					if (msg.domain === "light" && states[id]) setState(id, msg.service === "toggle" ? (states[id].state === "on" ? "off" : "on") : msg.service === "turn_on" ? "on" : "off");
+					send({ id: msg.id, type: "result", success: true, result: { context: {} } });
+				} else if (msg.type === "history/history_during_period") {
+					const now = Date.now() / 1000;
+					const result = Object.fromEntries(
+						(msg.entity_ids as string[]).map((id) => [id, [20, 20.5, 21, 21.5].map((v, i) => ({ s: String(v), lu: now - (4 - i) * 3600 }))]),
+					);
+					send({ id: msg.id, type: "result", success: true, result });
+				} else if (msg.type === "conversation/agent/homeassistant/debug") {
 					const hit = recognize(msg.sentences[0]);
 					send({ id: msg.id, type: "result", success: true, result: { results: [hit ? { intent: { name: hit.intent }, match: true } : null] } });
 				}
@@ -159,6 +207,9 @@ export async function startMockHomeAssistant() {
 		devices,
 		calls,
 		conversations,
+		states,
+		serviceCalls,
+		setState,
 		close: () =>
 			new Promise<void>((resolve) => {
 				http.closeAllConnections();

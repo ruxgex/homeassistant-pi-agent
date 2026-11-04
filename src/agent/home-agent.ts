@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Config } from "../config/schema.js";
 import { HaFastPath } from "../homeassistant/fast-path.js";
+import type { LocalMcpServer } from "../mcp/local-server.js";
 import type { McpManager, ToolInfo } from "../mcp/manager.js";
+import { claudeToolName } from "../mcp/policy.js";
 import { createLogger } from "../util/log.js";
 import { type ApprovalDecision, ApprovalServer } from "./approval-server.js";
 import {
@@ -37,6 +39,8 @@ export type ConfirmHandler = (req: ConfirmRequest) => Promise<boolean>;
 
 export interface ToolEvent {
 	phase: "start" | "end";
+	/** Claude's tool_use id, shared by the start and end of one call. */
+	id?: string;
 	toolName: string;
 	label: string;
 	args: unknown;
@@ -205,6 +209,8 @@ export class HomeAgent {
 	private idleTimer?: NodeJS.Timeout;
 	private recycleTimer?: NodeJS.Timeout;
 	confirm?: ConfirmHandler;
+	/** Tool servers Casa runs itself (e.g. the dashboard); their tools are always allowed. */
+	private readonly localServers: { server: LocalMcpServer; instructions?: string; label?: string }[] = [];
 
 	constructor(opts: HomeAgentOptions) {
 		this.config = opts.config;
@@ -226,6 +232,16 @@ export class HomeAgent {
 		this.modelOverride = model;
 		if (this.keepWarm && !this.turn) void this.warmUp();
 		return model;
+	}
+
+	/**
+	 * Give Claude the tools of a server Casa runs itself, e.g. the dashboard. Its tools are
+	 * pre-approved and `instructions` join the system prompt. Register before `warmUp`, or the
+	 * pre-started process is replaced on the next request.
+	 */
+	addLocalServer(server: LocalMcpServer, opts: { instructions?: string; label?: string } = {}): void {
+		this.localServers.push({ server, ...opts });
+		if (this.keepWarm && !this.turn) void this.warmUp();
 	}
 
 	/** MCP tools the agent may use (allowed or needing confirmation). */
@@ -334,7 +350,10 @@ export class HomeAgent {
 			name: this.config.agent.name,
 			language: this.config.language,
 			mode: this.mode,
-			serverContext: this.mcp?.getContext(),
+			serverContext: [
+				...(this.mcp?.getContext() ?? []),
+				...this.localServers.filter((l) => l.instructions).map((l) => ({ server: l.server.name, text: l.instructions! })),
+			],
 			instructions: this.config.agent.instructions,
 			override: this.config.agent.systemPrompt,
 		});
@@ -366,7 +385,10 @@ export class HomeAgent {
 		const all = this.mcp?.listTools() ?? [];
 		const needsApproval = all.some((t) => t.decision === "confirm");
 		const approval = needsApproval ? { url: await this.approval.start(), token: this.approval.token } : undefined;
-		const doc = buildMcpConfig(this.config.mcpServers, this.mcp?.resolvedTransports(), approval);
+		const local = await Promise.all(
+			this.localServers.map(async ({ server }) => ({ name: server.name, url: await server.start(), token: server.token, tools: server.toolNames })),
+		);
+		const doc = buildMcpConfig(this.config.mcpServers, this.mcp?.resolvedTransports(), approval, local);
 		const json = JSON.stringify(doc, null, 2);
 		const mcpConfigPath = join(dir, ".casa-mcp.json");
 		// It holds tokens, so owner-only.
@@ -379,7 +401,10 @@ export class HomeAgent {
 				model: this.modelOverride,
 				systemPrompt: this.systemPrompt(),
 				mcpConfigPath,
-				allowedTools: all.filter((t) => t.decision === "allow").map((t) => t.name),
+				allowedTools: [
+					...all.filter((t) => t.decision === "allow").map((t) => t.name),
+					...local.flatMap((l) => l.tools.map((t) => claudeToolName(l.name, t))),
+				],
 				disallowedTools: all.filter((t) => t.decision === "deny").map((t) => t.name),
 				usePermissionTool: needsApproval,
 				resume,
@@ -532,6 +557,7 @@ export class HomeAgent {
 		const agentCfg = this.config.agent;
 		return new Promise((resolve) => {
 			const labels = new Map((this.mcp?.listTools() ?? []).map((t) => [t.name, t.label]));
+			for (const l of this.localServers) for (const t of l.server.toolNames) labels.set(claudeToolName(l.server.name, t), l.label ? `${l.label}: ${t.replace(/_/g, " ")}` : t);
 			let finishIdle!: () => void;
 			proc.idle = new Promise((r) => (finishIdle = r));
 
@@ -619,14 +645,14 @@ export class HomeAgent {
 					} else if (block.type === "tool_use" && block.id && block.name && block.name !== APPROVAL_TOOL_NAME) {
 						turn.argsById.set(block.id, { name: block.name, input: block.input });
 						log.debug(`→ ${block.name} ${JSON.stringify(block.input)}`);
-						turn.opts.onTool?.({ phase: "start", toolName: block.name, label: label(block.name), args: block.input });
+						turn.opts.onTool?.({ phase: "start", id: block.id, toolName: block.name, label: label(block.name), args: block.input });
 					} else if (block.type === "tool_result" && block.tool_use_id && turn.argsById.has(block.tool_use_id)) {
 						const call = turn.argsById.get(block.tool_use_id)!;
 						const out = resultText(block);
 						const isError = block.is_error === true;
 						log.debug(`← ${call.name}${isError ? " (error)" : ""} ${out.slice(0, 300)}`);
 						turn.toolCalls.push({ name: call.name, isError });
-						turn.opts.onTool?.({ phase: "end", toolName: call.name, label: label(call.name), args: call.input, isError, result: out });
+						turn.opts.onTool?.({ phase: "end", id: block.tool_use_id, toolName: call.name, label: label(call.name), args: call.input, isError, result: out });
 					}
 				}
 				break;

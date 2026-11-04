@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
+COPY ui ./ui
 RUN npm run build && npm prune --omit=dev \
 	# The CPU build of onnxruntime is all openWakeWord needs; drop the GPU providers (~500 MB).
 	&& rm -f node_modules/onnxruntime-node/bin/napi-v*/linux/*/libonnxruntime_providers_cuda.so \

@@ -159,9 +159,15 @@ describe("web panel", () => {
 	it("serves the UI and reports status", async () => {
 		const h = await start();
 		try {
-			const page = await fetch(`${h.base}/`);
-			expect(page.status).toBe(200);
-			expect(await page.text()).toContain("<title>Casa control panel</title>");
+			const panel = await fetch(`${h.base}/panel`);
+			expect(panel.status).toBe(200);
+			expect(await panel.text()).toContain("<title>Casa control panel</title>");
+			// The web app when it is built (npm run build:ui), the classic panel otherwise.
+			const page = await (await fetch(`${h.base}/`)).text();
+			expect(page).toMatch(/<title>(Casa|Casa control panel)<\/title>/);
+			const asset = /src="(\/assets\/[^"]+\.js)"/.exec(page)?.[1];
+			if (asset) expect((await fetch(`${h.base}${asset}`)).headers.get("content-type")).toMatch(/javascript/);
+			expect((await fetch(`${h.base}/assets/..%2F..%2Fpackage.json`)).status).toBe(404);
 			const status = await (await fetch(`${h.base}/api/status`)).json();
 			expect(status).toMatchObject({ name: "Casa", state: "idle", model: "haiku", stt: "wyoming", tts: "wyoming", micActive: false });
 			expect(status.mcp).toEqual([{ name: "homeassistant", connected: true, tools: 4 }]);

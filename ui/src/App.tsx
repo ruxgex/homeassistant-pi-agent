@@ -1,0 +1,207 @@
+import { type FormEvent, useEffect, useState } from "react";
+import { ApiError, api } from "./api";
+import { newId, Chat } from "./chat/Chat";
+import { Aurora, HTML_MODE, type Mood, Orb } from "./components";
+import { Gallery } from "./Gallery";
+import { connectLive, useLive } from "./live";
+import { Dashboard } from "./widgets/Dashboard";
+
+function useHash(): string {
+	const [hash, setHash] = useState(location.hash);
+	useEffect(() => {
+		const on = () => setHash(location.hash);
+		window.addEventListener("hashchange", on);
+		return () => window.removeEventListener("hashchange", on);
+	}, []);
+	return hash;
+}
+
+function readPref(key: string, fallback: boolean): boolean {
+	try {
+		const v = localStorage.getItem(`casa.${key}`);
+		return v === null ? fallback : v === "1";
+	} catch {
+		return fallback;
+	}
+}
+
+function writePref(key: string, value: boolean) {
+	try {
+		localStorage.setItem(`casa.${key}`, value ? "1" : "0");
+	} catch {
+		// private mode
+	}
+}
+
+function greeting(): string {
+	const h = new Date().getHours();
+	return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+const SUGGESTIONS = ["Show me the living room", "Build an energy dashboard", "What's the weather like?", "Which lights are on?"];
+
+export function App() {
+	const hash = useHash();
+	const [auth, setAuth] = useState<"checking" | "ok" | "login">("checking");
+	useEffect(() => {
+		if (hash === "#components") return;
+		api
+			.status()
+			.then(() => setAuth("ok"))
+			.catch((err) => setAuth(err instanceof ApiError && err.status === 401 ? "login" : "ok"));
+	}, [hash]);
+	useEffect(() => {
+		if (auth === "ok" && hash !== "#components") connectLive();
+	}, [auth, hash]);
+
+	if (hash === "#components") return <Gallery />;
+	if (auth === "login") return <Login onDone={() => setAuth("ok")} />;
+	if (auth === "checking") return <Aurora className="backdrop" />;
+	return <Home />;
+}
+
+function Home() {
+	const snapshot = useLive((s) => s.snapshot);
+	const connected = useLive((s) => s.connected);
+	const level = useLive((s) => s.level);
+	const [threadId, setThreadId] = useState(newId);
+	const [speak, setSpeak] = useState(() => readPref("speak", false));
+	const [expanded, setExpanded] = useState(false);
+	const [menu, setMenu] = useState(false);
+	const dashboard = snapshot?.dashboard;
+	const widgets = dashboard?.widgets ?? [];
+	const mood = (snapshot?.voice.state ?? "idle") as Mood;
+	const ha = snapshot?.ha;
+
+	useEffect(() => {
+		document.title = dashboard?.title ? `${dashboard.title} · Casa` : "Casa";
+	}, [dashboard?.title]);
+
+	const status = !connected ? "offline" : ha?.configured && !ha.connected ? "degraded" : "ok";
+	const ask = (t: string) => window.dispatchEvent(new CustomEvent("casa:ask", { detail: t }));
+
+	return (
+		<div className={`app ${widgets.length ? "has-widgets" : "is-empty"}`}>
+			<Aurora className="backdrop" mood={mood} level={level} />
+			<header className="top">
+				<div className="brand">
+					<h1>{dashboard?.title || "Casa"}</h1>
+					{dashboard?.subtitle ? <p>{dashboard.subtitle}</p> : null}
+				</div>
+				<button type="button" className={`status ${status}`} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+					<i />
+				</button>
+				{menu ? (
+					<div className="menu" role="menu" onClick={() => setMenu(false)}>
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setThreadId(newId());
+								void api.reset();
+							}}
+						>
+							New conversation
+						</button>
+						<button
+							type="button"
+							role="menuitemcheckbox"
+							aria-checked={speak}
+							onClick={() => {
+								writePref("speak", !speak);
+								setSpeak(!speak);
+							}}
+						>
+							Speak replies on the device <span className="check">{speak ? "on" : "off"}</span>
+						</button>
+						<button type="button" role="menuitemcheckbox" aria-checked={snapshot?.voice.muted} onClick={() => api.mute(!snapshot?.voice.muted)}>
+							Wake word <span className="check">{snapshot?.voice.muted ? "muted" : "on"}</span>
+						</button>
+						{widgets.length ? (
+							<button type="button" role="menuitem" onClick={() => api.removeWidget()}>
+								Clear the dashboard
+							</button>
+						) : null}
+						<hr />
+						<a role="menuitem" href="#components">
+							Component library
+						</a>
+						<a role="menuitem" href="/panel">
+							Diagnostics panel
+						</a>
+						<div className="menu-meta">
+							<span>{HTML_MODE === "html-in-canvas" ? "html-in-canvas" : "WebGL overlay"}</span>
+							<span>{!connected ? "reconnecting" : !ha?.configured ? "no Home Assistant" : ha.connected ? "Home Assistant live" : `Home Assistant: ${ha.error ?? "connecting"}`}</span>
+						</div>
+					</div>
+				) : null}
+			</header>
+
+			<main>
+				{widgets.length ? (
+					<Dashboard widgets={widgets} />
+				) : snapshot ? (
+					<div className="empty">
+						<Orb className="hero-orb" mood={mood} level={level} />
+						<h2>{greeting()}.</h2>
+						<p>Ask for anything. Ask to see something, and it appears here.</p>
+						<div className="suggest">
+							{SUGGESTIONS.map((s) => (
+								<button key={s} type="button" onClick={() => ask(s)}>
+									{s}
+								</button>
+							))}
+						</div>
+					</div>
+				) : null}
+			</main>
+
+			<Chat key={threadId} threadId={threadId} speak={speak} expanded={expanded} onExpand={setExpanded} />
+			<Toasts />
+		</div>
+	);
+}
+
+function Toasts() {
+	const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+	useEffect(() => {
+		const on = (e: Event) => {
+			const id = Date.now() + Math.random();
+			setToasts((t) => [...t.slice(-2), { id, text: String((e as CustomEvent).detail) }]);
+			window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
+		};
+		window.addEventListener("casa:toast", on);
+		return () => window.removeEventListener("casa:toast", on);
+	}, []);
+	return (
+		<div className="toasts" aria-live="polite">
+			{toasts.map((t) => (
+				<div key={t.id} className="toast">
+					{t.text}
+				</div>
+			))}
+		</div>
+	);
+}
+
+function Login({ onDone }: { onDone: () => void }) {
+	const [token, setToken] = useState("");
+	const [error, setError] = useState<string>();
+	const submit = (e: FormEvent) => {
+		e.preventDefault();
+		api
+			.login(token)
+			.then(onDone)
+			.catch((err) => setError((err as Error).message));
+	};
+	return (
+		<div className="app is-empty">
+			<Aurora className="backdrop" />
+			<form className="login" onSubmit={submit}>
+				<Orb className="hero-orb small" />
+				<input type="password" autoFocus placeholder="Password" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Password" />
+				{error ? <p className="error">{error}</p> : null}
+			</form>
+		</div>
+	);
+}

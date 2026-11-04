@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { checkClaude, type ConfirmRequest, HomeAgent } from "./agent/home-agent.js";
 import { ConfigError, loadConfig } from "./config/load.js";
 import type { Config } from "./config/schema.js";
+import { DashboardService } from "./dashboard/service.js";
 import { McpManager } from "./mcp/manager.js";
 import { createLogger, type LogLevel, setLogLevel } from "./util/log.js";
 import { defaultInputCommand, Microphone } from "./voice/audio/devices.js";
@@ -189,6 +190,12 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 	}
 	const mcp = await connectMcp(config);
 	const agent = new HomeAgent({ config, mcp, mode: "voice" });
+	// The dashboard tools are part of Claude's toolset, so they are registered before it starts.
+	const dashboard = opts.web && config.web.dashboard ? new DashboardService(config) : undefined;
+	if (dashboard) {
+		dashboard.attach(agent);
+		dashboard.start();
+	}
 	await agent.warmUp();
 	let wake: WakeWordDetector = new ManualWakeWord();
 	if (voice) {
@@ -204,7 +211,7 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 
 	let panel: WebPanel | undefined;
 	if (opts.web) {
-		panel = new WebPanel({ config, agent, mcp, pipeline });
+		panel = new WebPanel({ config, agent, mcp, pipeline, dashboard });
 		await panel.listen();
 	}
 	if (voice) {
@@ -220,6 +227,7 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 		log.info("Shutting down");
 		await pipeline.stop();
 		await panel?.close();
+		await dashboard?.close();
 		await agent.close();
 		await mcp.closeAll();
 		process.exit(0);
