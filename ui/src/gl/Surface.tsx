@@ -14,6 +14,13 @@ export interface SurfaceProps extends Omit<HTMLAttributes<HTMLDivElement>, "chil
 	snap?: readonly string[];
 	/** Starting values for eased uniforms (e.g. a line that draws in from 0). */
 	from?: Record<string, number>;
+	/**
+	 * Uniforms that advance by the given rate per second. The rate eases, so a change of pace never
+	 * makes the animation jump (multiplying u_time by a changing speed would).
+	 */
+	phases?: Record<string, number>;
+	/** How fast eased uniforms follow their targets (1/s). Default 7; lower is gentler. */
+	easing?: number;
 	accent?: string | [number, number, number];
 	radius?: number;
 	rim?: number;
@@ -45,6 +52,8 @@ export function Surface({
 	uniforms,
 	snap,
 	from,
+	phases,
+	easing = 7,
 	accent,
 	radius = 22,
 	rim = 1,
@@ -66,8 +75,8 @@ export function Surface({
 	const [failed, setFailed] = useState(!WEBGL2);
 	const useHtml = html && HTML_MODE === "html-in-canvas" && !failed;
 
-	const live = useRef({ uniforms, snap, from, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay });
-	live.current = { uniforms, snap, from, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay };
+	const live = useRef({ uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay });
+	live.current = { uniforms, snap, from, phases, easing, accent, radius, rim, leaving, onLeft, reveal, resolution, revealDelay };
 
 	useLayoutEffect(() => {
 		const el = wrapRef.current!;
@@ -116,6 +125,8 @@ export function Surface({
 			pointerTarget: [0.5, 0.5],
 			eased: {} as Record<string, number>,
 			easedVec: {} as Record<string, number[]>,
+			phase: {} as Record<string, number>,
+			rate: {} as Record<string, number>,
 			clicks: new Float32Array(16),
 			click: 0,
 			hasTexture: false,
@@ -193,6 +204,13 @@ export function Surface({
 				const k = Math.min(Math.max((t - s.born) / 1500, 0), 1);
 				reveal = 1 - (1 - k) ** 3;
 			}
+
+			// Phases keep advancing even off screen, so nothing jumps when a surface scrolls back in.
+			for (const [name, target] of Object.entries(L.phases ?? {})) {
+				const r = (s.rate[name] ??= target);
+				s.rate[name] = r + (target - r) * (1 - Math.exp(-dt * 1.5));
+				s.phase[name] = (s.phase[name] ?? 0) + dt * s.rate[name] * (REDUCED_MOTION ? 0.2 : 1);
+			}
 			if (!s.visible && reveal >= 1) return;
 
 			// Backing store follows the CSS size.
@@ -210,7 +228,7 @@ export function Surface({
 			s.w = w;
 			s.h = h;
 
-			const ease = 1 - Math.exp(-dt * 7);
+			const ease = 1 - Math.exp(-dt * L.easing);
 			s.hover += (s.hoverTarget - s.hover) * (1 - Math.exp(-dt * 5));
 			s.press += (s.pressTarget - s.press) * (1 - Math.exp(-dt * 14));
 			s.pointer[0] += (s.pointerTarget[0] - s.pointer[0]) * (1 - Math.exp(-dt * 10));
@@ -233,6 +251,7 @@ export function Surface({
 			setUniform(program, "u_accent", typeof L.accent === "string" || !L.accent ? hexToRgb(L.accent as string | undefined) : L.accent);
 			setUniform(program, "u_html", useHtml && s.hasTexture ? 1 : 0);
 			setUniform(program, "u_clicks", { vec: 4, data: s.clicks });
+			for (const [name, value] of Object.entries(s.phase)) setUniform(program, name, value);
 			for (const [name, value] of Object.entries(L.uniforms ?? {})) {
 				if (L.snap?.includes(name)) setUniform(program, name, value);
 				else if (typeof value === "number") {

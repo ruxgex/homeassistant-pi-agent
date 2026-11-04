@@ -15,7 +15,7 @@ uniform float u_wind;
 vec4 effect(vec2 uv, vec2 px) {
   float t = u_time;
   float aspect = u_size.x / u_size.y;
-  vec3 sky = mix(mix(vec3(0.05, 0.07, 0.18), vec3(0.01, 0.015, 0.05), uv.y), mix(vec3(0.55, 0.74, 1.0), vec3(0.16, 0.38, 0.82), uv.y), u_day);
+  vec3 sky = mix(mix(vec3(0.08, 0.075, 0.15), vec3(0.02, 0.02, 0.045), uv.y), mix(vec3(0.55, 0.74, 1.0), vec3(0.16, 0.38, 0.82), uv.y), u_day);
   sky = mix(sky, vec3(dot(sky, vec3(0.333))) * 0.8, clamp(u_clouds * 0.55 + u_storm * 0.35, 0.0, 1.0));
   float clear = 1.0 - u_clouds * 0.85;
 
@@ -33,7 +33,7 @@ vec4 effect(vec2 uv, vec2 px) {
   float c2 = fbm(cuv * 1.8 + vec2(t * 0.035 * (1.0 + u_wind), 3.0));
   float cov = mix(0.78, 0.3, u_clouds);
   float cl = smoothstep(cov, cov + 0.22, c1 * 0.6 + c2 * 0.4);
-  vec3 cloudC = mix(vec3(0.13, 0.14, 0.2), vec3(0.93, 0.95, 1.0), u_day);
+  vec3 cloudC = mix(vec3(0.15, 0.14, 0.17), vec3(0.95, 0.94, 0.92), u_day);
   cloudC = mix(cloudC, vec3(0.24, 0.26, 0.31), clamp(u_storm * 0.7 + u_rain * 0.4, 0.0, 1.0));
   cloudC *= 0.72 + 0.38 * smoothstep(0.3, 0.9, c2);
   sky = mix(sky, cloudC, cl * 0.92);
@@ -83,31 +83,33 @@ vec4 effect(vec2 uv, vec2 px) {
     float dd = length(f - c);
     float m = smoothstep(rad, rad * 0.65, dd) * step(0.35, h2.x) * u_rain;
     vec2 nrm = (f - c) / rad;
-    dropOff = -nrm * m * 0.025;
+    // Drops refract the HTML only away from the text, so the figures stay legible.
+    float text = max(smoothstep(0.62, 0.74, uv.y) * smoothstep(0.62, 0.42, uv.x), smoothstep(0.48, 0.32, uv.y));
+    dropOff = -nrm * m * 0.012 * (1.0 - text);
     sky = mix(sky, sky * 0.7 + 0.08, m * 0.5);
     sky += vec3(m * smoothstep(0.55, 0.0, length(nrm - vec2(-0.35, 0.4))) * 0.6);
   }
   sky *= mix(1.0, 0.72, u_day);
   vec4 base = vec4(sky * 0.9, 0.9);
-  float scrim = 0.4 * smoothstep(0.75, 0.0, uv.y) + 0.3 * smoothstep(0.5, 1.0, uv.y) * smoothstep(0.7, 0.0, uv.x);
+  float scrim = 0.42 * smoothstep(0.75, 0.0, uv.y) + 0.45 * smoothstep(0.5, 1.0, uv.y) * smoothstep(0.75, 0.0, uv.x);
   base = over(vec4(0.0, 0.0, 0.0, scrim), base);
   vec4 html = content(uv + dropOff);
   return over(html, base);
 }
 `;
 
-/** Liquid glass: drifting caustics behind, and a lens that follows the pointer and magnifies the HTML with dispersion. */
+/** Frosted glass: soft, slow caustics behind, and a lens that follows the pointer and magnifies the HTML. */
 export const GLASS = /* glsl */ `
 ${BASE}
 uniform float u_lens;
 vec4 effect(vec2 uv, vec2 px) {
   float t = u_time;
-  vec2 q = px * 0.011;
-  float c1 = fbm(q + vec2(t * 0.05, t * 0.03));
-  float c2 = fbm(q * 1.7 - vec2(t * 0.04, -t * 0.02) + c1 * 1.5);
-  float caust = pow(1.0 - abs(c2 * 2.0 - 1.0), 7.0);
+  vec2 q = px * 0.007;
+  float c1 = fbm(q + vec2(t * 0.025, t * 0.015));
+  float c2 = fbm(q * 1.5 - vec2(t * 0.02, -t * 0.01) + c1 * 1.2);
+  float caust = pow(1.0 - abs(c2 * 2.0 - 1.0), 5.0);
   vec4 base = glassBase(uv, 0.52);
-  base.rgb += (u_accent * caust * 0.22 + mix(u_accent, vec3(0.6, 0.45, 1.0), uv.x) * 0.05 * (1.0 - uv.y)) * base.a;
+  base.rgb += (u_accent * caust * 0.08 + mix(u_accent, vec3(1.0, 0.72, 0.45), uv.x) * 0.06 * (1.0 - uv.y)) * base.a;
   vec2 pp = u_pointer * u_size;
   float R = min(90.0, min(u_size.x, u_size.y) * 0.45);
   vec2 dv = px - pp;
@@ -120,7 +122,7 @@ vec4 effect(vec2 uv, vec2 px) {
   h.r = content(uv - dir * k * 1.06 + rp).r;
   h.b = content(uv - dir * k * 0.94 + rp).b;
   float ring = exp(-abs(r - R) * 0.3) * u_hover * u_lens * 0.3;
-  base.rgb += vec3(0.8, 0.9, 1.0) * ring + vec3(1.0) * lens * 0.04;
+  base.rgb += vec3(1.0, 0.92, 0.8) * ring + vec3(1.0, 0.95, 0.88) * lens * 0.04;
   base.a = max(base.a, ring);
   return over(h, base);
 }

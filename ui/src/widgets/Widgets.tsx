@@ -42,10 +42,12 @@ async function call(entity: string, service: string, data: Record<string, unknow
 }
 
 function Title({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
+	// "Kitchen / Kitchen": a subtitle that repeats the title says nothing.
+	const same = typeof sub === "string" && typeof children === "string" && sub.trim().toLowerCase() === children.trim().toLowerCase();
 	return (
 		<div className="w-head">
 			<div className="w-title">{children}</div>
-			{sub ? <div className="w-sub">{sub}</div> : null}
+			{sub && !same ? <div className="w-sub">{sub}</div> : null}
 		</div>
 	);
 }
@@ -160,7 +162,7 @@ function ToggleWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	};
 	const single = states.length === 1;
 	return (
-		<FillPanel {...c} accent={widget.accent ?? "#7c8cff"} on={on > 0} onClick={single ? () => toggle(widget.entities[0], states[0]) : undefined}>
+		<FillPanel {...c} accent={widget.accent ?? "#e3a15e"} on={on > 0} onClick={single ? () => toggle(widget.entities[0], states[0]) : undefined}>
 			<div className="w-fill" style={{ cursor: single ? "pointer" : undefined }}>
 				<Title sub={single ? states[0]?.area : `${states.filter(isOn).length} of ${states.length} on`}>{widget.title ?? (single ? states[0]?.name : "Switches")}</Title>
 				{single ? (
@@ -184,7 +186,7 @@ function ToggleWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 function SceneWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const states = useEntities(widget.entities);
 	return (
-		<GlassPanel {...c} accent={widget.accent ?? "#b48cff"} lens={0.6}>
+		<GlassPanel {...c} accent={widget.accent ?? "#d58b6c"} lens={0.6}>
 			<div className="w-fill">
 				<Title>{widget.title ?? "Scenes"}</Title>
 				<div className="w-pills">
@@ -201,16 +203,16 @@ function SceneWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 
 // ── numbers ────────────────────────────────────────────────────────────────
 
-function GaugeWidget({ widget, ...c }: WidgetViewProps & Common) {
+function GaugeWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 	const s = useEntity(widget.entities[0]);
 	const [lo, hi] = rangeFor(s, widget.props);
 	const v = num(s);
 	return (
-		<LiquidOrb {...c} accent={widget.accent ?? "#4de2c5"} value={v === undefined ? 0 : (v - lo) / (hi - lo)}>
+		<LiquidOrb {...c} accent={widget.accent ?? "#7cc3a4"} value={v === undefined ? 0 : (v - lo) / (hi - lo)}>
 			<div className="w-center">
 				<div className="w-orb-value">
-					{fmtNumber(v, widget.props.decimals)}
-					<span className="w-unit">{s?.unit}</span>
+					<span>{fmtNumber(v, widget.props.decimals)}</span>
+					{s?.unit ? <span className="w-orb-unit">{s.unit}</span> : null}
 				</div>
 				<div className="w-orb-label">{widget.title ?? widget.props.label ?? s?.name}</div>
 			</div>
@@ -278,7 +280,7 @@ function StatWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const v = num(s);
 	const delta = vals.length > 1 && v !== undefined ? v - vals[0] : undefined;
 	return (
-		<NeonSpark {...c} accent={widget.accent ?? "#8b9cff"} data={data[0]}>
+		<NeonSpark {...c} accent={widget.accent ?? "#e8b46a"} data={data[0]}>
 			<div className="w-fill">
 				<Title sub={`${hours} h`}>{widget.title ?? s?.name}</Title>
 				<div className="w-stat">
@@ -304,33 +306,47 @@ function ChartWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const { data, min, max } = normalise(series, units.size <= 1);
 	const colors = widget.entities.map((_, i) => (i === 0 && widget.accent ? widget.accent : SERIES_COLORS[i % SERIES_COLORS.length]));
 	const [hover, setHover] = useState<number>();
+	// The plot starts under the title and legend, however many lines the legend wraps to.
+	const head = useRef<HTMLDivElement>(null);
+	const [top, setTop] = useState(110);
+	useEffect(() => {
+		const el = head.current;
+		if (!el) return;
+		const measure = () => setTop(Math.round(el.offsetTop + el.offsetHeight));
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
 	const onMove = (e: RPointerEvent) => {
 		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		setHover(clamp01(((e.clientX - r.left) / r.width - 0.04) / 0.92));
 	};
 	const at = (vals: number[], x: number) => vals[Math.round(x * (vals.length - 1))];
 	return (
-		<NeonChart {...c} accent={colors[0]} series={data} colors={colors} onPointerMove={onMove} onPointerLeave={() => setHover(undefined)}>
+		<NeonChart {...c} accent={colors[0]} series={data} colors={colors} top={top} onPointerMove={onMove} onPointerLeave={() => setHover(undefined)}>
 			<div className="w-fill">
-				<Title sub={`${hours} h${units.size === 1 && max > min ? ` · ${fmtNumber(min)}–${fmtNumber(max)} ${[...units][0]}` : ""}`}>{widget.title ?? "Trend"}</Title>
-				<div className="w-legend">
-					{widget.entities.map((id, i) => {
-						const vals = series[i];
-						const val = hover !== undefined && vals.length ? at(vals, hover) : num(states[i]);
-						return (
-							<span key={id} className="legend-item">
-								<i style={{ background: colors[i], boxShadow: `0 0 8px ${colors[i]}` }} />
-								{shortName(states[i]) || id}
-								<b>
-									{fmtNumber(val)}
-									{states[i]?.unit ? ` ${states[i]!.unit}` : ""}
-								</b>
-							</span>
-						);
-					})}
+				<div ref={head}>
+					<Title sub={`${hours} h${units.size === 1 && max > min ? ` · ${fmtNumber(min)}–${fmtNumber(max)} ${[...units][0]}` : ""}`}>{widget.title ?? "Trend"}</Title>
+					<div className="w-legend">
+						{widget.entities.map((id, i) => {
+							const vals = series[i];
+							const val = hover !== undefined && vals.length ? at(vals, hover) : num(states[i]);
+							return (
+								<span key={id} className="legend-item">
+									<i style={{ background: colors[i], boxShadow: `0 0 8px ${colors[i]}` }} />
+									{shortName(states[i]) || id}
+									<b>
+										{fmtNumber(val)}
+										{states[i]?.unit ? ` ${states[i]!.unit}` : ""}
+									</b>
+								</span>
+							);
+						})}
+					</div>
 				</div>
 				{hover !== undefined && series[0]?.length ? (
-					<div className="w-when" style={{ left: `${(0.04 + hover * 0.92) * 100}%` }}>
+					<div className="w-when" style={{ left: `clamp(36px, ${(0.04 + hover * 0.92) * 100}%, calc(100% - 36px))` }}>
 						{new Date(Date.now() - (1 - hover) * hours * 3600_000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
 					</div>
 				) : null}
@@ -362,7 +378,7 @@ function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	return (
 		<ThermalRing
 			{...c}
-			accent={widget.accent ?? (mode === "cool" ? "#58a6ff" : "#ff8a4c")}
+			accent={widget.accent ?? (mode === "cool" ? "#7fb2d9" : "#f08a4b")}
 			current={current === undefined ? 0 : (current - lo) / (hi - lo)}
 			target={target === undefined ? 0 : (target - lo) / (hi - lo)}
 			mode={mode}
@@ -392,7 +408,7 @@ function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	);
 }
 
-function WeatherWidget({ widget, ...c }: WidgetViewProps & Common) {
+function WeatherWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 	const s = useEntity(widget.entities[0]);
 	const a = s?.attributes ?? {};
 	const sun = useLive((x) => x.snapshot?.entities["sun.sun"]);
@@ -400,7 +416,7 @@ function WeatherWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const isDay = sun ? sun.state === "above_horizon" : hour >= 7 && hour < 20;
 	const cond = s?.state ?? "sunny";
 	return (
-		<SkyPanel {...c} accent={widget.accent ?? "#9ecbff"} sky={skyFor(cond === "sunny" && !isDay ? "clear-night" : cond, isDay && cond !== "clear-night")}>
+		<SkyPanel {...c} accent={widget.accent ?? "#a9c6dc"} sky={skyFor(cond === "sunny" && !isDay ? "clear-night" : cond, isDay && cond !== "clear-night")}>
 			<div className="w-fill">
 				<Title sub={fmtState(s)}>{widget.title ?? s?.name ?? "Weather"}</Title>
 				<div className="w-foot">
@@ -436,7 +452,7 @@ function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const dur = Number(a.media_duration) || 0;
 	const pos = (Number(a.media_position) || 0) + (playing ? tick : 0);
 	return (
-		<WavePanel {...c} accent={widget.accent ?? "#ff6fae"} playing={playing} volume={typeof a.volume_level === "number" ? a.volume_level : 0.5} progress={dur ? Math.min(pos / dur, 1) : 0}>
+		<WavePanel {...c} accent={widget.accent ?? "#e0909c"} playing={playing} volume={typeof a.volume_level === "number" ? a.volume_level : 0.5} progress={dur ? Math.min(pos / dur, 1) : 0}>
 			<div className="w-fill">
 				<Title sub={s?.name}>{widget.title ?? "Now playing"}</Title>
 				<div className="w-media">
@@ -493,7 +509,7 @@ function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	);
 	const pos = drag ?? posOf(s);
 	return (
-		<ShutterPanel {...c} accent={widget.accent ?? "#ffcf8a"} position={pos} {...gestures}>
+		<ShutterPanel {...c} accent={widget.accent ?? "#f0c48a"} position={pos} {...gestures}>
 			<div className="w-fill">
 				<Title sub={states.length > 1 ? undefined : s?.area}>{widget.title ?? s?.name}</Title>
 				{states.length > 1 ? (
@@ -516,11 +532,11 @@ function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 
 // ── lists and notes ────────────────────────────────────────────────────────
 
-function EntitiesWidget({ widget, ...c }: WidgetViewProps & Common) {
+function EntitiesWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 	const states = useEntities(widget.entities);
 	const area = states[0]?.area;
 	return (
-		<GlassPanel {...c} accent={widget.accent ?? "#9aa6ff"}>
+		<GlassPanel {...c} accent={widget.accent ?? "#c9a27a"}>
 			<div className="w-fill">
 				<Title>{widget.title ?? area ?? "Status"}</Title>
 				<ul className="w-list">
@@ -561,9 +577,9 @@ function Markdown({ text }: { text: string }) {
 	return <div className="md">{blocks}</div>;
 }
 
-function NoteWidget({ widget, ...c }: WidgetViewProps & Common) {
+function NoteWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 	return (
-		<GlassPanel {...c} accent={widget.accent ?? "#c4a5ff"}>
+		<GlassPanel {...c} accent={widget.accent ?? "#d8b48a"}>
 			<div className="w-fill w-note">
 				{widget.title ? (
 					<Title>

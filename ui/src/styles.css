@@ -1,15 +1,18 @@
 :root {
-	--bg: #04050a;
-	--ink: rgba(242, 244, 255, 0.94);
-	--ink-2: rgba(222, 228, 255, 0.6);
-	--ink-3: rgba(222, 228, 255, 0.34);
-	--line: rgba(255, 255, 255, 0.085);
-	--glass: rgba(12, 14, 24, 0.5);
-	--glass-strong: rgba(10, 12, 22, 0.72);
-	--ok: #7cf5c4;
-	--warn: #ffc46b;
-	--bad: #ff7a7a;
-	--sans: ui-sans-serif, -apple-system, "SF Pro Display", "Inter", "Segoe UI Variable", "Segoe UI", Roboto, system-ui, sans-serif;
+	--bg: #16110e;
+	--ink: rgba(248, 238, 224, 0.94);
+	--ink-2: rgba(240, 224, 204, 0.64);
+	--ink-3: rgba(240, 224, 204, 0.4);
+	--line: rgba(255, 236, 214, 0.09);
+	--glass: rgba(30, 23, 19, 0.52);
+	--glass-strong: rgba(28, 21, 17, 0.8);
+	--hover: rgba(255, 236, 214, 0.08);
+	--amber: #e9a65f;
+	--ok: #9ccf9a;
+	--warn: #f0b866;
+	--bad: #e5846b;
+	--sans: "Figtree Variable", ui-sans-serif, -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+	--display: "Fraunces Variable", ui-serif, Georgia, "Times New Roman", serif;
 	--row: 176px;
 	--gap: 14px;
 	color-scheme: dark;
@@ -29,11 +32,11 @@ body {
 	font-size: 15px;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
-	font-feature-settings: "tnum" 1, "ss01" 1;
+	font-feature-settings: "tnum" 1;
 }
 
 ::selection {
-	background: rgba(140, 150, 255, 0.35);
+	background: rgba(233, 166, 95, 0.35);
 }
 
 button,
@@ -48,7 +51,7 @@ button {
 }
 
 :focus-visible {
-	outline: 1.5px solid rgba(170, 180, 255, 0.8);
+	outline: 1.5px solid rgba(233, 166, 95, 0.85);
 	outline-offset: 2px;
 }
 
@@ -124,7 +127,7 @@ a {
 	height: 100dvh !important;
 	z-index: 0;
 	pointer-events: none;
-	background: radial-gradient(120% 80% at 50% 110%, #15123a 0%, #04050a 60%);
+	background: radial-gradient(120% 80% at 50% 110%, #3a2418 0%, #16110e 60%);
 }
 
 /* ── app shell ────────────────────────────────────────────── */
@@ -155,16 +158,18 @@ a {
 
 .brand h1 {
 	margin: 0;
-	font-size: 13px;
-	font-weight: 500;
-	letter-spacing: 0.24em;
-	text-transform: uppercase;
+	font-family: var(--display);
+	font-size: 26px;
+	font-weight: 380;
+	font-variation-settings: "SOFT" 100;
+	letter-spacing: -0.01em;
+	line-height: 1.15;
 	color: var(--ink);
 }
 
 .brand p {
-	margin: 6px 0 0;
-	font-size: 13px;
+	margin: 4px 0 0;
+	font-size: 13.5px;
 	color: var(--ink-3);
 	letter-spacing: 0.01em;
 }
@@ -177,7 +182,8 @@ a {
 	background: transparent;
 	display: grid;
 	place-items: center;
-	margin: -8px -8px 0 0;
+	margin: 0 -8px 0 0;
+	flex: none;
 }
 
 .status i {
@@ -252,7 +258,7 @@ a {
 .menu a:hover,
 .menu button:focus-visible,
 .menu a:focus-visible {
-	background: rgba(255, 255, 255, 0.07);
+	background: var(--hover);
 }
 
 .menu .check {
@@ -326,7 +332,7 @@ main {
 	height: 24px;
 	border-radius: 50%;
 	border: 1px solid var(--line);
-	background: rgba(0, 0, 0, 0.35);
+	background: rgba(20, 14, 11, 0.55);
 	color: var(--ink-2);
 	font-size: 15px;
 	line-height: 1;
@@ -358,6 +364,15 @@ main {
 	}
 	.top {
 		padding: 22px 16px 14px 20px;
+		gap: 12px;
+	}
+	.brand h1 {
+		font-size: 22px;
+	}
+	.toasts {
+		left: 16px;
+		right: 16px;
+		max-width: none;
 	}
 	.cell-x {
 		opacity: 0.7;
@@ -367,9 +382,20 @@ main {
 /* ── widgets ──────────────────────────────────────────────── */
 
 .widget {
-	backdrop-filter: blur(22px) saturate(150%);
-	-webkit-backdrop-filter: blur(22px) saturate(150%);
-	box-shadow: 0 24px 60px -34px rgba(0, 0, 0, 0.9);
+	backdrop-filter: blur(22px) saturate(130%);
+	-webkit-backdrop-filter: blur(22px) saturate(130%);
+	box-shadow: 0 24px 60px -34px rgba(0, 0, 0, 0.85);
+}
+
+/* Text sits over live effects: a soft shadow keeps it legible on bright light, sky or liquid. */
+.w-title,
+.w-sub,
+.w-big,
+.w-huge,
+.w-meta,
+.w-track,
+.w-orb-label {
+	text-shadow: 0 1px 2px rgba(20, 12, 8, 0.45), 0 0 14px rgba(20, 12, 8, 0.35);
 }
 
 .w-fill {
@@ -389,8 +415,8 @@ main {
 }
 
 .w-title {
-	font-size: 13.5px;
-	font-weight: 500;
+	font-size: 14px;
+	font-weight: 560;
 	letter-spacing: 0.005em;
 	white-space: nowrap;
 	overflow: hidden;
@@ -419,11 +445,22 @@ main {
 	gap: 10px;
 }
 
+.w-big,
+.w-huge,
+.w-orb-value,
+.w-target,
+.empty h2 {
+	font-family: var(--display);
+	font-variation-settings: "SOFT" 100;
+	font-variant-numeric: lining-nums tabular-nums;
+}
+
 .w-big {
-	font-size: 42px;
-	font-weight: 250;
-	letter-spacing: -0.03em;
+	font-size: clamp(32px, 24cqh, 42px);
+	font-weight: 330;
+	letter-spacing: -0.02em;
 	line-height: 1;
+	white-space: nowrap;
 }
 
 .w-big.dim {
@@ -431,18 +468,19 @@ main {
 }
 
 .w-huge {
-	font-size: 58px;
-	font-weight: 200;
-	letter-spacing: -0.04em;
+	font-size: clamp(40px, 30cqh, 56px);
+	font-weight: 300;
+	letter-spacing: -0.025em;
 	line-height: 1;
 }
 
 .w-unit {
-	font-size: 0.42em;
+	font-family: var(--sans);
+	font-size: 0.4em;
 	color: var(--ink-2);
 	margin-left: 4px;
 	letter-spacing: 0;
-	font-weight: 400;
+	font-weight: 450;
 }
 
 .w-hint {
@@ -477,8 +515,9 @@ main {
 	display: inline-flex;
 	align-items: center;
 	gap: 7px;
+	max-width: 100%;
 	border: 1px solid var(--line);
-	background: rgba(255, 255, 255, 0.045);
+	background: rgba(255, 236, 214, 0.05);
 	color: var(--ink-2);
 	border-radius: 999px;
 	padding: 6px 12px;
@@ -489,19 +528,20 @@ main {
 }
 
 .pill:hover {
-	background: rgba(255, 255, 255, 0.09);
+	background: rgba(255, 236, 214, 0.1);
 }
 
 .pill.on {
 	color: var(--ink);
-	background: rgba(255, 255, 255, 0.13);
+	background: rgba(255, 236, 214, 0.14);
 }
 
 .pill-dot {
+	flex: none;
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background: rgba(255, 255, 255, 0.2);
+	background: rgba(255, 236, 214, 0.2);
 	box-shadow: 0 0 8px currentColor;
 }
 
@@ -513,21 +553,40 @@ main {
 	text-align: center;
 }
 
+/* Centred on the orb (the shader puts it at 44% from the bottom, radius 32% of the short side). */
 .w-orb-value {
-	margin-top: 12cqh;
-	font-size: 30px;
-	font-weight: 400;
-	letter-spacing: -0.02em;
+	position: absolute;
+	left: 50%;
+	top: 56%;
+	transform: translate(-50%, -50%);
+	max-width: 56cqmin;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	line-height: 1;
+	font-size: clamp(20px, 14cqmin, 32px);
+	font-weight: 420;
+	letter-spacing: -0.015em;
+	white-space: nowrap;
 	text-shadow:
-		0 1px 2px rgba(0, 0, 0, 0.45),
-		0 2px 18px rgba(0, 0, 0, 0.6);
+		0 1px 2px rgba(20, 12, 8, 0.55),
+		0 2px 16px rgba(20, 12, 8, 0.65);
+}
+
+.w-orb-unit {
+	margin-top: 2px;
+	font-family: var(--sans);
+	font-size: 11.5px;
+	font-weight: 500;
+	letter-spacing: 0.02em;
+	color: var(--ink-2);
 }
 
 .w-orb-label {
 	position: absolute;
 	left: 0;
 	right: 0;
-	top: 14px;
+	top: 12px;
 	font-size: 12.5px;
 	color: var(--ink-2);
 	white-space: nowrap;
@@ -540,11 +599,13 @@ main {
 	display: flex;
 	align-items: baseline;
 	gap: 2px;
-	margin-top: 10px;
+	margin-top: 8px;
+	min-width: 0;
+	white-space: nowrap;
 }
 
 .w-stat .w-unit {
-	font-size: 18px;
+	font-size: 17px;
 }
 
 .w-delta {
@@ -578,49 +639,70 @@ main {
 
 .w-when {
 	position: absolute;
-	bottom: 8px;
+	bottom: 4px;
 	transform: translateX(-50%);
 	font-size: 11px;
 	color: var(--ink-2);
 	pointer-events: none;
+	white-space: nowrap;
+}
+
+/*
+ * Thermostat ring geometry, shared with THERMAL in gl/effects/data.ts:
+ * radius R = min(38cqh, 27cqw), centre R + 16cqh from the right edge, vertically centred.
+ * The dial (−, set point, +) fits inside the ring.
+ */
+.w-climate {
+	--ring-r: min(38cqh, 27cqw);
 }
 
 .w-dial {
 	position: absolute;
 	top: 50%;
-	right: 55cqh;
+	right: calc(var(--ring-r) + 16cqh);
+	width: calc(var(--ring-r) * 2 - 22px);
 	transform: translate(50%, -50%);
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	justify-content: space-between;
+	gap: 2px;
+}
+
+.w-dial .round {
+	width: min(28px, 16cqh);
+	height: min(28px, 16cqh);
 }
 
 .w-target {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	font-size: 17px;
-	font-weight: 400;
-	min-width: 46px;
+	font-size: 18px;
+	font-weight: 420;
+	line-height: 1.1;
+	min-width: 0;
 }
 
 .w-target small {
-	font-size: 10px;
+	font-family: var(--sans);
+	font-size: 9.5px;
 	letter-spacing: 0.12em;
 	text-transform: uppercase;
 	color: var(--ink-3);
 }
 
-.w-climate .w-head {
-	max-width: calc(100% - 110cqh);
+.w-climate .w-head,
+.w-climate .w-foot {
+	max-width: calc(100% - var(--ring-r) * 2 - 16cqh - 4px);
 }
 
 .round {
+	flex: none;
 	width: 30px;
 	height: 30px;
 	border-radius: 50%;
 	border: 1px solid var(--line);
-	background: rgba(255, 255, 255, 0.06);
+	background: rgba(255, 236, 214, 0.07);
 	display: grid;
 	place-items: center;
 	font-size: 14px;
@@ -630,20 +712,20 @@ main {
 }
 
 .round:hover {
-	background: rgba(255, 255, 255, 0.14);
+	background: rgba(255, 236, 214, 0.15);
 }
 
 .round.big {
 	width: 42px;
 	height: 42px;
-	background: rgba(255, 255, 255, 0.9);
-	color: #0b0d18;
+	background: rgba(250, 240, 226, 0.92);
+	color: #22160f;
 	font-size: 13px;
 }
 
 .w-media {
 	margin-top: auto;
-	padding-bottom: 8px;
+	padding-bottom: 12px;
 	display: flex;
 	align-items: flex-end;
 	justify-content: space-between;
@@ -675,18 +757,28 @@ main {
 	gap: 8px;
 }
 
+/* Long lists scroll inside the card (the last rows used to be cut off), fading at the edge. */
 .w-list {
 	list-style: none;
-	margin: 10px 0 0;
+	margin: 8px 0 0;
 	padding: 0;
-	overflow: hidden;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+	mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
+
+.w-list::-webkit-scrollbar {
+	display: none;
 }
 
 .w-list li {
 	display: flex;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 6px 0;
+	padding: clamp(3px, 1.8cqh, 6px) 0;
 	border-bottom: 1px solid var(--line);
 	font-size: 13px;
 	color: var(--ink-2);
@@ -694,6 +786,14 @@ main {
 
 .w-list li:last-child {
 	border-bottom: 0;
+	padding-bottom: 12px;
+}
+
+.w-list li > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .w-list b {
@@ -704,10 +804,16 @@ main {
 
 .md {
 	margin-top: 6px;
+	min-height: 0;
 	font-size: 13.5px;
 	line-height: 1.5;
 	color: var(--ink-2);
-	overflow: hidden;
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+
+.md::-webkit-scrollbar {
+	display: none;
 }
 
 .md p {
@@ -743,9 +849,9 @@ main {
 }
 
 .hero-orb {
-	width: min(300px, 70vw) !important;
-	height: min(300px, 70vw) !important;
-	margin-bottom: -20px;
+	width: min(280px, 64vw) !important;
+	height: min(280px, 64vw) !important;
+	margin-bottom: -24px;
 }
 
 .hero-orb.small {
@@ -755,9 +861,9 @@ main {
 
 .empty h2 {
 	margin: 0;
-	font-size: clamp(28px, 4vw, 40px);
-	font-weight: 250;
-	letter-spacing: -0.03em;
+	font-size: clamp(30px, 4.4vw, 44px);
+	font-weight: 340;
+	letter-spacing: -0.02em;
 }
 
 .empty p {
@@ -777,7 +883,7 @@ main {
 .suggest button,
 .seg button {
 	border: 1px solid var(--line);
-	background: rgba(255, 255, 255, 0.04);
+	background: rgba(255, 236, 214, 0.05);
 	color: var(--ink-2);
 	border-radius: 999px;
 	padding: 8px 14px;
@@ -791,7 +897,7 @@ main {
 .suggest button:hover,
 .seg button:hover,
 .seg button.on {
-	background: rgba(255, 255, 255, 0.1);
+	background: rgba(255, 236, 214, 0.12);
 	color: var(--ink);
 }
 
@@ -816,18 +922,18 @@ main {
 	height: 58px;
 	padding: 6px 8px 6px 6px;
 	border-radius: 999px;
-	background: rgba(12, 14, 26, 0.56);
-	border: 1px solid rgba(255, 255, 255, 0.1);
-	backdrop-filter: blur(26px) saturate(170%);
-	-webkit-backdrop-filter: blur(26px) saturate(170%);
+	background: rgba(30, 22, 18, 0.62);
+	border: 1px solid rgba(255, 236, 214, 0.11);
+	backdrop-filter: blur(26px) saturate(140%);
+	-webkit-backdrop-filter: blur(26px) saturate(140%);
 	box-shadow:
-		0 26px 70px -24px rgba(0, 0, 0, 0.95),
-		inset 0 1px 0 rgba(255, 255, 255, 0.07);
+		0 26px 70px -24px rgba(0, 0, 0, 0.9),
+		inset 0 1px 0 rgba(255, 236, 214, 0.07);
 	transition: border-color 0.3s;
 }
 
 .composer:focus-within {
-	border-color: rgba(170, 180, 255, 0.28);
+	border-color: rgba(233, 166, 95, 0.35);
 }
 
 .composer-orb {
@@ -867,8 +973,8 @@ main {
 	height: 38px;
 	border: 0;
 	border-radius: 50%;
-	background: rgba(255, 255, 255, 0.92);
-	color: #0b0d18;
+	background: var(--amber);
+	color: #22160f;
 	font-size: 16px;
 	animation: pop 0.15s ease-out;
 }
@@ -884,10 +990,10 @@ main {
 	overflow: auto;
 	padding: 14px 18px;
 	border-radius: 22px;
-	background: rgba(10, 12, 22, 0.5);
+	background: rgba(30, 22, 18, 0.58);
 	border: 1px solid var(--line);
-	backdrop-filter: blur(24px) saturate(150%);
-	-webkit-backdrop-filter: blur(24px) saturate(150%);
+	backdrop-filter: blur(24px) saturate(130%);
+	-webkit-backdrop-filter: blur(24px) saturate(130%);
 	transition:
 		opacity 1.2s,
 		transform 1.2s;
@@ -937,7 +1043,7 @@ main {
 	border-radius: 999px;
 	border: 1px solid var(--line);
 	color: var(--ink-2);
-	background: rgba(255, 255, 255, 0.04);
+	background: rgba(255, 236, 214, 0.05);
 }
 
 .chip.done::before {
@@ -953,7 +1059,7 @@ main {
 	content: "";
 	position: absolute;
 	inset: 0;
-	background: linear-gradient(90deg, transparent, rgba(170, 180, 255, 0.28), transparent);
+	background: linear-gradient(90deg, transparent, rgba(233, 166, 95, 0.3), transparent);
 	animation: shimmer 1.3s infinite;
 }
 
@@ -973,8 +1079,8 @@ main {
 	gap: 14px;
 	padding: 12px 12px 12px 18px;
 	border-radius: 22px;
-	background: rgba(30, 22, 8, 0.6);
-	border: 1px solid rgba(255, 196, 107, 0.35);
+	background: rgba(40, 27, 14, 0.7);
+	border: 1px solid rgba(240, 184, 102, 0.38);
 	backdrop-filter: blur(24px);
 	-webkit-backdrop-filter: blur(24px);
 	animation: content-in 0.4s ease-out;
@@ -999,7 +1105,7 @@ main {
 
 .confirm-actions button {
 	border: 1px solid var(--line);
-	background: rgba(255, 255, 255, 0.06);
+	background: rgba(255, 236, 214, 0.07);
 	border-radius: 999px;
 	padding: 8px 16px;
 	font-size: 13px;
@@ -1007,7 +1113,7 @@ main {
 
 .confirm-actions .primary {
 	background: var(--warn);
-	color: #1a1205;
+	color: #22160f;
 	border-color: transparent;
 	font-weight: 600;
 }
@@ -1016,7 +1122,7 @@ main {
 	position: fixed;
 	inset: 0;
 	z-index: 15;
-	background: rgba(2, 3, 8, 0.55);
+	background: rgba(14, 9, 7, 0.6);
 	backdrop-filter: blur(10px);
 	-webkit-backdrop-filter: blur(10px);
 	animation: content-in 0.3s ease-out;
@@ -1044,7 +1150,7 @@ main {
 	max-width: 80%;
 	padding: 10px 14px;
 	border-radius: 18px 18px 4px 18px;
-	background: rgba(255, 255, 255, 0.08);
+	background: rgba(233, 166, 95, 0.14);
 	color: var(--ink);
 }
 
@@ -1061,15 +1167,18 @@ main {
 	margin-top: 20vh;
 }
 
+/* Top right, under the header: at the bottom they covered the reply and the composer. */
 .toasts {
 	position: fixed;
 	z-index: 25;
-	right: 20px;
-	bottom: 110px;
+	right: max(20px, env(safe-area-inset-right));
+	top: max(76px, calc(env(safe-area-inset-top) + 60px));
 	display: flex;
 	flex-direction: column;
+	align-items: flex-end;
 	gap: 8px;
-	max-width: min(360px, calc(100% - 40px));
+	max-width: min(360px, calc(100% - 32px));
+	pointer-events: none;
 }
 
 .toast {
@@ -1079,6 +1188,8 @@ main {
 	background: var(--glass-strong);
 	border: 1px solid var(--line);
 	backdrop-filter: blur(20px);
+	-webkit-backdrop-filter: blur(20px);
+	box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.8);
 	animation: content-in 0.3s ease-out;
 }
 
@@ -1098,7 +1209,7 @@ main {
 	padding: 0 20px;
 	border-radius: 999px;
 	border: 1px solid var(--line);
-	background: rgba(12, 14, 26, 0.6);
+	background: rgba(30, 22, 18, 0.62);
 	backdrop-filter: blur(20px);
 	outline: 0;
 	text-align: center;
@@ -1135,11 +1246,22 @@ main {
 }
 
 .gallery-orb {
+	flex: none;
 	width: 72px !important;
 	height: 72px !important;
 }
 
+@media (max-width: 720px) {
+	.gallery-bar {
+		justify-content: center;
+	}
+	.gallery-bar .seg {
+		justify-content: center;
+	}
+}
+
 .back {
+	flex: none;
 	font-size: 13px;
 	color: var(--ink-2);
 	text-decoration: none;

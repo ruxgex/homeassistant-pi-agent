@@ -71,6 +71,15 @@ const SNAPSHOT: LiveSnapshot = {
 };
 
 const MOODS: Mood[] = ["idle", "listening", "thinking", "speaking"];
+const SKIES: Record<string, string> = {
+	sunny: "Sunny",
+	partlycloudy: "Partly cloudy",
+	rainy: "Rain",
+	snowy: "Snow",
+	fog: "Fog",
+	"lightning-rainy": "Storm",
+	"clear-night": "Clear night",
+};
 
 /** `#components`: the WebGL library on demo data, with values that keep changing. */
 export function Gallery() {
@@ -138,9 +147,9 @@ export function Gallery() {
 					</div>
 					<Orb className="gallery-orb" mood={mood} level={mood === "listening" ? 0.5 : 0} />
 					<div className="seg">
-						{["sunny", "partlycloudy", "rainy", "snowy", "fog", "lightning-rainy", "clear-night"].map((c) => (
+						{Object.entries(SKIES).map(([c, label]) => (
 							<button key={c} type="button" className={c === weather ? "on" : ""} onClick={() => pick(c)}>
-								{c.replace("-", " ")}
+								{label}
 							</button>
 						))}
 					</div>

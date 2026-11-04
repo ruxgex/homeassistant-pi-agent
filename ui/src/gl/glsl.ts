@@ -92,7 +92,7 @@ void main() {
   vec2 pp = u_pointer * u_size;
   float spec = exp(-length(px - pp) / 140.0) * u_hover;
   float top = smoothstep(0.0, 1.0, uv.y) * 0.5 + 0.15;
-  vec3 rimCol = mix(vec3(1.0), u_accent, 0.35);
+  vec3 rimCol = mix(vec3(1.0, 0.92, 0.8), u_accent, 0.35);
   col.rgb += rimCol * edge * u_rim * (top * 0.35 + spec * 1.4);
   col.a = max(col.a, edge * u_rim * (top * 0.35 + spec * 1.4));
   // Soft pointer glow inside the card.
@@ -112,7 +112,7 @@ void main() {
     // Embers use the noise distance: pixel distance is only reliable right at the edge.
     float dn = n - t;
     float embers = dn < 0.0 ? exp(dn / 0.035) : exp(-dpx / 2.5);
-    vec3 coreCol = mix(u_accent, vec3(1.0), 0.3);
+    vec3 coreCol = mix(u_accent, vec3(1.0, 0.92, 0.8), 0.3);
     vec3 emberCol = u_accent * mix(0.55, 1.0, exp(min(dn, 0.0) / 0.012));
     // Round sparks drifting up off the edge.
     vec2 sp = (px - vec2(0.0, u_time * 14.0)) / 7.0;

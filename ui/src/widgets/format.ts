@@ -123,8 +123,8 @@ export function normalise(series: number[][], shared: boolean): { data: number[]
 	};
 }
 
-/** Series colours derived from the accent. */
-export const SERIES_COLORS = ["#8b9cff", "#4de2c5", "#ff8fb1", "#ffc46b"];
+/** Series colours: amber, sage, rose, dusty blue. */
+export const SERIES_COLORS = ["#eba45e", "#86c5a6", "#e0909c", "#8fb3d9"];
 
 export function shortName(s: EntityState | undefined, area?: string): string {
 	if (!s) return "";
