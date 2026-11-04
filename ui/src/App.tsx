@@ -1,6 +1,7 @@
-import { type FormEvent, useEffect, useState } from "react";
+import type { UIMessage } from "@tanstack/ai-react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useAmbientSky } from "./ambient";
-import { ApiError, api } from "./api";
+import { ApiError, api, type SavedSummary } from "./api";
 import { newId, Chat } from "./chat/Chat";
 import { Aurora, HTML_MODE, type Mood, Orb } from "./components";
 import { Gallery } from "./Gallery";
@@ -70,6 +71,50 @@ function Home() {
 	const [speak, setSpeak] = useState(() => readPref("speak", false));
 	const [expanded, setExpanded] = useState(false);
 	const [menu, setMenu] = useState(false);
+	const [saves, setSaves] = useState<SavedSummary[]>();
+	const [restored, setRestored] = useState<UIMessage[]>();
+	const transcript = useRef<readonly UIMessage[]>([]);
+	const onMessages = useCallback((m: readonly UIMessage[]) => {
+		transcript.current = m;
+	}, []);
+	const toast = (t: string) => window.dispatchEvent(new CustomEvent("casa:toast", { detail: t }));
+	const newConversation = () => {
+		setRestored(undefined);
+		setThreadId(newId());
+		void api.reset();
+	};
+	const saveSession = () => {
+		const name = window.prompt("Name this session", dashboard?.title || new Date().toLocaleString());
+		if (!name?.trim()) return;
+		api
+			.save(name.trim(), transcript.current)
+			.then(() => toast(`Saved “${name.trim()}”`))
+			.catch((err) => toast((err as Error).message));
+	};
+	const openSaves = () => {
+		api
+			.saves()
+			.then(setSaves)
+			.catch((err) => toast((err as Error).message));
+	};
+	const loadSession = (s: SavedSummary) => {
+		api
+			.loadSave(s.id)
+			.then((r) => {
+				setRestored(r.messages as UIMessage[]);
+				setThreadId(newId());
+				setSaves(undefined);
+				toast(`Loaded “${r.name}”`);
+			})
+			.catch((err) => toast((err as Error).message));
+	};
+	const deleteSession = (s: SavedSummary) => {
+		if (!window.confirm(`Delete “${s.name}”?`)) return;
+		api
+			.deleteSave(s.id)
+			.then(openSaves)
+			.catch((err) => toast((err as Error).message));
+	};
 	const dashboard = snapshot?.dashboard;
 	const widgets = dashboard?.widgets ?? [];
 	const mood = (snapshot?.voice.state ?? "idle") as Mood;
@@ -110,16 +155,48 @@ function Home() {
 					</button>
 				</div>
 				{menu ? (
-					<div className="menu" role="menu" onClick={() => setMenu(false)}>
+					<div className="menu" role="menu" onClick={() => !saves && setMenu(false)}>
+						{saves ? (
+							<>
+								<button type="button" role="menuitem" onClick={() => setSaves(undefined)}>
+									← Back
+								</button>
+								<hr />
+								{saves.length ? (
+									saves.map((s) => (
+										<div key={s.id} className="save-row">
+											<button type="button" role="menuitem" onClick={() => loadSession(s)}>
+												<span>{s.name}</span>
+												<span className="check">
+													{s.widgets} widgets · {new Date(s.savedAt).toLocaleDateString()}
+												</span>
+											</button>
+											<button type="button" aria-label={`Delete ${s.name}`} onClick={() => deleteSession(s)}>
+												×
+											</button>
+										</div>
+									))
+								) : (
+									<div className="menu-meta">Nothing saved yet.</div>
+								)}
+							</>
+						) : (
+							<>
+						<button type="button" role="menuitem" onClick={newConversation}>
+							New conversation
+						</button>
+						<button type="button" role="menuitem" onClick={saveSession}>
+							Save this session…
+						</button>
 						<button
 							type="button"
 							role="menuitem"
-							onClick={() => {
-								setThreadId(newId());
-								void api.reset();
+							onClick={(e) => {
+								e.stopPropagation();
+								openSaves();
 							}}
 						>
-							New conversation
+							Saved sessions…
 						</button>
 						<button
 							type="button"
@@ -151,6 +228,8 @@ function Home() {
 							<span>{HTML_MODE === "html-in-canvas" ? "html-in-canvas" : "WebGL overlay"}</span>
 							<span>{!connected ? "reconnecting" : !ha?.configured ? "no Home Assistant" : ha.connected ? "Home Assistant live" : `Home Assistant: ${ha.error ?? "connecting"}`}</span>
 						</div>
+							</>
+						)}
 					</div>
 				) : null}
 			</header>
@@ -174,7 +253,7 @@ function Home() {
 				) : null}
 			</main>
 
-			<Chat key={threadId} threadId={threadId} speak={speak} expanded={expanded} onExpand={setExpanded} />
+			<Chat key={threadId} threadId={threadId} speak={speak} expanded={expanded} onExpand={setExpanded} initialMessages={restored} onMessages={onMessages} />
 			<Toasts />
 		</div>
 	);

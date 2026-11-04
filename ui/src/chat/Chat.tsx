@@ -71,10 +71,27 @@ interface VoiceTurn {
  * The only chrome: a pill with the orb and a text field, the latest exchange whispered above it,
  * and confirmations when a tool needs a yes. Runs on TanStack AI's `useChat` over AG-UI.
  */
-export function Chat({ speak, threadId, expanded, onExpand }: { speak: boolean; threadId: string; expanded: boolean; onExpand: (v: boolean) => void }) {
+export function Chat({
+	speak,
+	threadId,
+	expanded,
+	onExpand,
+	initialMessages,
+	onMessages,
+}: {
+	speak: boolean;
+	threadId: string;
+	expanded: boolean;
+	onExpand: (v: boolean) => void;
+	/** A restored transcript to start from (a loaded saved session). */
+	initialMessages?: UIMessage[];
+	/** Called whenever the transcript changes, so the app can save it. */
+	onMessages?: (messages: readonly UIMessage[]) => void;
+}) {
 	const connection = useMemo(() => fetchServerSentEvents("/api/agui", { headers: { "X-Casa": "1" } }), []);
 	const forwardedProps = useMemo(() => ({ speak }), [speak]);
-	const chat = useChat({ threadId, connection, forwardedProps });
+	const chat = useChat({ threadId, connection, forwardedProps, initialMessages });
+	useEffect(() => onMessages?.(chat.messages), [chat.messages, onMessages]);
 	const voice = useLive((s) => s.snapshot?.voice.state ?? "idle");
 	const level = useLive((s) => s.level);
 	const confirmations = useLive((s) => s.snapshot?.confirmations) ?? NO_CONFIRMATIONS;

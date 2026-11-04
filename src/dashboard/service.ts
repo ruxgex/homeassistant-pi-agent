@@ -1,7 +1,9 @@
+import { dirname, join } from "node:path";
 import type { HomeAgent } from "../agent/home-agent.js";
 import type { Config } from "../config/schema.js";
 import { HaLive } from "../homeassistant/live.js";
 import { LocalMcpServer } from "../mcp/local-server.js";
+import { SavedSessions } from "./saves.js";
 import { DashboardStore, defaultDashboardFile } from "./store.js";
 import { DASHBOARD_INSTRUCTIONS, DASHBOARD_SERVER, dashboardTools } from "./tools.js";
 
@@ -11,12 +13,15 @@ import { DASHBOARD_INSTRUCTIONS, DASHBOARD_SERVER, dashboardTools } from "./tool
  */
 export class DashboardService {
 	readonly store: DashboardStore;
+	/** Named snapshots of dashboard + chat; absent when nothing is persisted. */
+	readonly saves?: SavedSessions;
 	readonly live?: HaLive;
 	readonly server: LocalMcpServer;
 
 	constructor(config: Config, opts: { file?: string | false } = {}) {
 		const file = opts.file === false ? undefined : (opts.file ?? config.web.dashboardFile ?? defaultDashboardFile());
 		this.store = new DashboardStore(file);
+		if (file) this.saves = new SavedSessions(join(dirname(file), "saves"));
 		const ha = config.homeassistant;
 		if (ha) this.live = new HaLive(ha.url, ha.token, config.web.entities);
 		this.server = new LocalMcpServer(DASHBOARD_SERVER, dashboardTools(this.store, this.live));

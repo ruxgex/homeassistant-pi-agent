@@ -393,17 +393,22 @@ function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					</div>
 				</div>
 				<div className="w-dial">
-					<button type="button" className="round" aria-label="Lower" onClick={() => set(-step)}>
-						−
-					</button>
-					<div className="w-target">
-						<small>set</small>
-						{fmtNumber(target, 1)}°
+						<div className="w-target">
+							<small>set to</small>
+							<b>
+								{fmtNumber(target, 1)}
+								<sup>°</sup>
+							</b>
+						</div>
+						<div className="w-steppers">
+							<button type="button" className="round" aria-label="Lower" onClick={() => set(-step)}>
+								−
+							</button>
+							<button type="button" className="round" aria-label="Raise" onClick={() => set(step)}>
+								+
+							</button>
+						</div>
 					</div>
-					<button type="button" className="round" aria-label="Raise" onClick={() => set(step)}>
-						+
-					</button>
-				</div>
 			</div>
 		</ThermalRing>
 	);
