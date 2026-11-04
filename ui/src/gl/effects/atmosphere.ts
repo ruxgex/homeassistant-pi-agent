@@ -1,5 +1,5 @@
 /** Mood weights (idle, listening, thinking, speaking) shared by the aurora and the orb. */
-const MOOD = /* glsl */ `
+export const MOOD = /* glsl */ `
 uniform vec4 u_mood;   // weights: idle, listening, thinking, speaking
 uniform float u_level; // microphone level 0..1
 uniform float u_energy;

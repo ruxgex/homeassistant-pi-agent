@@ -218,7 +218,7 @@ export const WebSchema = Type.Object(
 		weather: Type.String({
 			default: "auto",
 			description:
-				'Weather entity whose conditions set the whole web app\'s atmosphere (daylight, clouds, rain on the glass, snow, fog, lightning): "auto" picks the first weather entity, "off" turns it off. Only the condition, temperature, humidity, wind and whether the sun is up reach the browser.',
+				'Weather entity whose conditions set the whole web app\'s atmosphere (the live sky backdrop\'s clouds, rain, snow, fog and lightning, and the weather on every card): "auto" picks the first weather entity, "off" turns it off. Only the condition, temperature, humidity, wind, cloud cover, whether the sun is up and the home\'s location to 0.1° reach the browser.',
 		}),
 		dashboardFile: Type.Optional(Type.String({ description: "Where the dashboard is saved (default $XDG_STATE_HOME/casa/dashboard.json)" })),
 	},

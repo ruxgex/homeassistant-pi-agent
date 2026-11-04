@@ -64,6 +64,9 @@ const KEEP_ATTRIBUTES = new Set([
 	"source",
 	"app_name",
 	"battery_level",
+	// sun.sun: where the sun is, for the web app's sky when the home's location is unknown.
+	"elevation",
+	"azimuth",
 ]);
 
 export type EntityScope = "exposed" | "all";
@@ -123,6 +126,8 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 	private retryDelay = 2000;
 	private closed = false;
 	lastError?: string;
+	/** The home's location from Home Assistant's config, for the web app's sky (sun, moon, seasons). */
+	location?: { latitude: number; longitude: number };
 
 	constructor(
 		private readonly url: string,
@@ -167,7 +172,7 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 	}
 
 	private async load(): Promise<void> {
-		const [states, entities, devices, areas, exposed] = await Promise.all([
+		const [states, entities, devices, areas, exposed, config] = await Promise.all([
 			this.ws.command<any[]>({ type: "get_states" }),
 			this.ws.command<RegistryEntity[]>({ type: "config/entity_registry/list" }).catch(() => [] as RegistryEntity[]),
 			this.ws.command<{ id: string; area_id?: string | null }[]>({ type: "config/device_registry/list" }).catch(() => []),
@@ -180,7 +185,10 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 							return { exposed_entities: {} as Record<string, { conversation?: boolean }> };
 						})
 				: undefined,
+			this.ws.command<{ latitude?: unknown; longitude?: unknown }>({ type: "get_config" }).catch(() => undefined),
 		]);
+		const { latitude, longitude } = config ?? {};
+		this.location = typeof latitude === "number" && typeof longitude === "number" && Number.isFinite(latitude + longitude) ? { latitude, longitude } : undefined;
 		this.areas = new Map(areas.map((a) => [a.area_id, a.name]));
 		const deviceArea = new Map(devices.map((d) => [d.id, d.area_id ?? undefined]));
 		this.registry = new Map(

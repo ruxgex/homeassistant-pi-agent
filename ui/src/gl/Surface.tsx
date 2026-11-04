@@ -289,6 +289,7 @@ export function Surface({
 			const wu = weatherUniforms(t);
 			setUniform(program, "u_wx", { vec: 4, data: wu.wx });
 			setUniform(program, "u_wx2", { vec: 4, data: wu.wx2 });
+			setUniform(program, "u_wx3", { vec: 4, data: wu.wx3 });
 			setUniform(program, "u_wxfx", L.weather);
 			for (const [name, value] of Object.entries(pc.phase)) setUniform(program, name, value);
 			for (const [name, value] of Object.entries(L.uniforms ?? {})) {

@@ -4,12 +4,14 @@
  * rippled, dissolved) and stays interactive. Components are presentational: they know
  * nothing about Home Assistant (see ../widgets for that).
  */
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { hexToRgb } from "../gl/engine";
 import { AURORA, ORB } from "../gl/effects/atmosphere";
 import { GLASS, SKY } from "../gl/effects/ambient";
 import { CHART, NEON, THERMAL, WAVE } from "../gl/effects/data";
 import { FILL, GLOW, LIQUID, SHUTTER } from "../gl/effects/devices";
+import { SKYBOX } from "../gl/effects/skybox";
+import { angleDiff, type Environment, heading } from "../gl/sky";
 import { Surface, type SurfaceProps } from "../gl/Surface";
 import { type SkyParams, setSky } from "../gl/weather";
 
@@ -55,6 +57,85 @@ export function Aurora({ mood = "idle", level = 0, sky, ...rest }: CardProps & {
 			weather={0}
 			phases={{ u_phase: AURORA_PACE[mood] * (1 + (sky?.wind ?? 0) * 0.8) }}
 			uniforms={{ u_mood: moodWeights(mood), u_energy: ENERGY[mood], u_level: level }}
+		/>
+	);
+}
+
+function useAspect(): number {
+	const read = () => (typeof window === "undefined" ? 1.6 : window.innerWidth / Math.max(window.innerHeight, 1));
+	const [aspect, setAspect] = useState(read);
+	useEffect(() => {
+		const on = () => setAspect(read());
+		window.addEventListener("resize", on);
+		return () => window.removeEventListener("resize", on);
+	}, []);
+	return aspect;
+}
+
+/** Keeps an angle (degrees) continuous with its last value, so easing never spins the long way round. */
+function useUnwrapped(deg: number): number {
+	const last = useRef<number>(undefined);
+	const v = last.current === undefined ? deg : last.current + angleDiff(deg, last.current);
+	last.current = v;
+	return v;
+}
+
+const RAD = Math.PI / 180;
+
+/**
+ * Full-screen backdrop: a live game skybox. The sun and moon are where they really are (`env`, see
+ * gl/sky.ts), the sky's colours follow the time of day, the land follows the season, and `sky` (the
+ * weather, shared with every card's glass) brings clouds, rain, snow, mist and lightning. The
+ * assistant's mood shows as a soft pool of light under the composer.
+ */
+export function Skybox({ mood = "idle", level = 0, sky, env, ...rest }: CardProps & { mood?: Mood; level?: number; sky?: SkyParams; env: Environment }) {
+	const key = sky ? Object.values(sky).join(",") : "";
+	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed by the values
+	useEffect(() => setSky(sky), [key]);
+	const aspect = useAspect();
+	// Wider on a landscape screen, narrower on a portrait one, so the sun's arc keeps its shape.
+	const fov = Math.min(Math.max(100 * Math.sqrt(aspect / 1.6), 60), 130);
+	const yaw = useUnwrapped(heading(env, fov));
+	const sidereal = useUnwrapped(env.sidereal / RAD);
+	const near = (az: number) => (yaw + angleDiff(az, yaw)) * RAD;
+	const c = env.colors;
+	// Wind from the west unless the weather says otherwise; it blows towards bearing + 180°.
+	const to = ((env.windBearing ?? 250) + 180) * RAD;
+	const across = Math.sin(to - yaw * RAD);
+	const s = env.seasons;
+	return (
+		<Surface
+			{...rest}
+			effect={SKYBOX}
+			html={false}
+			reveal={false}
+			rim={0}
+			radius={0}
+			resolution={0.6}
+			easing={0.7}
+			weather={0}
+			uniforms={{
+				u_mood: moodWeights(mood),
+				u_energy: ENERGY[mood],
+				u_level: level,
+				u_yaw: yaw * RAD,
+				u_fov: fov * RAD,
+				u_hz: aspect < 1 ? 0.36 : 0.3,
+				u_sun: [near(env.sunAzimuth), env.sunElevation * RAD],
+				u_moon: [near(env.moonAzimuth), env.moonElevation * RAD, env.moonPhase, env.moonLight],
+				u_zenith: c.zenith,
+				u_horizon: c.horizon,
+				u_glow: c.glow,
+				u_light: c.light,
+				u_sunCol: c.sun,
+				u_night: c.night,
+				u_season: [s.spring, s.summer, s.autumn, s.winter],
+				u_env: [env.heat, env.cold, env.haze, env.aurora],
+				u_sidereal: sidereal * RAD,
+				u_windVec: [Math.sin(to), Math.cos(to)],
+				u_windX: Math.sign(across || 1) * Math.max(Math.abs(across), 0.35),
+				u_south: env.place.latitude < 0 ? 1 : 0,
+			}}
 		/>
 	);
 }
@@ -184,6 +265,7 @@ export function GlassPanel({ lens = 1, ...rest }: CardProps & { lens?: number })
 }
 
 export const LIBRARY = [
+	{ name: "Skybox", about: "The backdrop: a live sky and landscape for the real time of day, season and weather." },
 	{ name: "Aurora", about: "Full-screen soft warm light; the mood tints it, the weather outside lights it." },
 	{ name: "Orb", about: "Warm agent presence that listens, thinks and speaks." },
 	{ name: "GlowPanel", about: "Volumetric light in real colours; lights the HTML inside." },

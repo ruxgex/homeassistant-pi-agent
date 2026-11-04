@@ -70,6 +70,8 @@ let strikes: { at: number; amp: number }[] = [];
 let nextStrike = 0;
 const wx = new Float32Array(4);
 const wx2 = new Float32Array(4);
+const wx3 = new Float32Array(4);
+let bolt = { seed: 0.5, at: -1e9 };
 
 /** Set the weather the whole app should show. Transitions take a few seconds. */
 export function setSky(sky: SkyParams | undefined): void {
@@ -87,7 +89,7 @@ export function currentSky(): Readonly<SkyParams> {
  * The shared weather uniforms at frame time `t` (performance.now() ms). The first surface to ask
  * in a frame advances the easing; the rest get the same values.
  */
-export function weatherUniforms(t: number): { wx: Float32Array; wx2: Float32Array } {
+export function weatherUniforms(t: number): { wx: Float32Array; wx2: Float32Array; wx3: Float32Array } {
 	if (t !== last) {
 		const dt = last ? Math.min((t - last) / 1000, 0.1) : 0;
 		last = t;
@@ -103,6 +105,8 @@ export function weatherUniforms(t: number): { wx: Float32Array; wx2: Float32Arra
 			if (t >= nextStrike) {
 				const amp = 0.6 + Math.random() * 0.4;
 				strikes.push({ at: t, amp }, { at: t + 110 + Math.random() * 90, amp: amp * 0.55 });
+				// Where the bolt comes down, for the skybox: the same strike every card flashes with.
+				bolt = { seed: Math.random(), at: t };
 				nextStrike = t + 4000 + Math.random() * 7000;
 			}
 		} else nextStrike = 0;
@@ -119,6 +123,8 @@ export function weatherUniforms(t: number): { wx: Float32Array; wx2: Float32Arra
 		wx2[1] = cur.wind;
 		wx2[2] = cur.day;
 		wx2[3] = flash;
+		wx3[0] = bolt.seed;
+		wx3[1] = (t - bolt.at) / 1000;
 	}
-	return { wx, wx2 };
+	return { wx, wx2, wx3 };
 }

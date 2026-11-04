@@ -3,7 +3,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { useAmbientSky } from "./ambient";
 import { ApiError, api, type SavedSummary } from "./api";
 import { newId, Chat } from "./chat/Chat";
-import { Aurora, HTML_MODE, type Mood, Orb } from "./components";
+import { Aurora, HTML_MODE, type Mood, Orb, Skybox } from "./components";
 import { Gallery } from "./Gallery";
 import { connectLive, useLive } from "./live";
 import { Dashboard } from "./widgets/Dashboard";
@@ -59,8 +59,17 @@ export function App() {
 
 	if (hash === "#components") return <Gallery />;
 	if (auth === "login") return <Login onDone={() => setAuth("ok")} />;
-	if (auth === "checking") return <Aurora className="backdrop" />;
+	if (auth === "checking") return <Backdrop />;
 	return <Home />;
+}
+
+/**
+ * Behind everything: the live sky outside (time of day, season, weather), or, with the menu's
+ * "Live sky" off, the older lamp-lit room that only the weather tints.
+ */
+function Backdrop({ mood = "idle", level = 0, lamp = !readPref("sky", true) }: { mood?: Mood; level?: number; lamp?: boolean }) {
+	const { sky, env } = useAmbientSky();
+	return lamp ? <Aurora className="backdrop" mood={mood} level={level} sky={sky} /> : <Skybox className="backdrop" mood={mood} level={level} sky={sky} env={env} />;
 }
 
 function Home() {
@@ -69,6 +78,7 @@ function Home() {
 	const level = useLive((s) => s.level);
 	const [threadId, setThreadId] = useState(newId);
 	const [speak, setSpeak] = useState(() => readPref("speak", false));
+	const [liveSky, setLiveSky] = useState(() => readPref("sky", true));
 	const [expanded, setExpanded] = useState(false);
 	const [menu, setMenu] = useState(false);
 	const [saves, setSaves] = useState<SavedSummary[]>();
@@ -119,7 +129,7 @@ function Home() {
 	const widgets = dashboard?.widgets ?? [];
 	const mood = (snapshot?.voice.state ?? "idle") as Mood;
 	const ha = snapshot?.ha;
-	const { ambient, sky } = useAmbientSky();
+	const { ambient } = useAmbientSky();
 	const outside = ambient?.condition ? (WEATHER_WORDS[ambient.condition] ?? ambient.condition.replace(/[-_]/g, " ")) : undefined;
 
 	useEffect(() => {
@@ -131,7 +141,7 @@ function Home() {
 
 	return (
 		<div className={`app ${widgets.length ? "has-widgets" : "is-empty"}`}>
-			<Aurora className="backdrop" mood={mood} level={level} sky={sky} />
+			<Backdrop mood={mood} level={level} lamp={!liveSky} />
 			<header className="top">
 				<div className="brand">
 					<h1>{dashboard?.title || "Casa"}</h1>
@@ -208,6 +218,17 @@ function Home() {
 							}}
 						>
 							Speak replies on the device <span className="check">{speak ? "on" : "off"}</span>
+						</button>
+						<button
+							type="button"
+							role="menuitemcheckbox"
+							aria-checked={liveSky}
+							onClick={() => {
+								writePref("sky", !liveSky);
+								setLiveSky(!liveSky);
+							}}
+						>
+							Live sky backdrop <span className="check">{liveSky ? "on" : "off"}</span>
 						</button>
 						<button type="button" role="menuitemcheckbox" aria-checked={snapshot?.voice.muted} onClick={() => api.mute(!snapshot?.voice.muted)}>
 							Wake word <span className="check">{snapshot?.voice.muted ? "muted" : "on"}</span>
@@ -293,7 +314,7 @@ function Login({ onDone }: { onDone: () => void }) {
 	};
 	return (
 		<div className="app is-empty">
-			<Aurora className="backdrop" />
+			<Backdrop />
 			<form className="login" onSubmit={submit}>
 				<Orb className="hero-orb small" />
 				<input type="password" autoFocus placeholder="Password" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Password" />
