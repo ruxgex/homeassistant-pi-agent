@@ -28,8 +28,11 @@ export function moodWeights(mood: Mood): [number, number, number, number] {
 const ENERGY: Record<Mood, number> = { idle: 0.25, listening: 0.8, thinking: 0.7, speaking: 0.9 };
 /** Backdrop pace per mood: barely changes, so a reply never sets the whole screen moving. */
 const AURORA_PACE: Record<Mood, number> = { idle: 0.03, listening: 0.034, thinking: 0.036, speaking: 0.035 };
-/** Orb swirl pace per mood. */
-const ORB_PACE: Record<Mood, number> = { idle: 1, listening: 1.4, thinking: 3, speaking: 1.6 };
+/**
+ * Orb pace per mood. Everything in the orb rides this one clock, so the range is kept narrow: the
+ * mood shows in what moves (spiral arms, syllables, the mic), not in everything speeding up.
+ */
+const ORB_PACE: Record<Mood, number> = { idle: 1, listening: 1.25, thinking: 1.9, speaking: 1.45 };
 
 /**
  * Full-screen backdrop behind everything; it is tinted by the assistant's mood, gently, and lit by
@@ -68,6 +71,7 @@ export function Orb({ mood = "idle", level = 0, ...rest }: CardProps & { mood?: 
 			rim={0}
 			radius={0}
 			easing={4}
+			clock="orb"
 			phases={{ u_phase: ORB_PACE[mood] }}
 			uniforms={{ u_mood: moodWeights(mood), u_energy: ENERGY[mood], u_level: level }}
 		/>
