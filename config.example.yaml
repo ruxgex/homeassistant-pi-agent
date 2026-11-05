@@ -140,6 +140,6 @@ web:
   host: 0.0.0.0 # reachable from your network; use 127.0.0.1 for this machine only
   port: 8765
   # token: ${CASA_WEB_TOKEN} # password for the panel (recommended)
-  dashboard: true # the agent can build live WebGL dashboards in the web app
+  dashboard: true # the agent can build live dashboards in the web app
   entities: exposed # dashboard sees entities exposed to Assist; "all" shows every entity
   weather: auto # the weather outside sets the whole app's atmosphere: auto, off, or e.g. weather.forecast_home

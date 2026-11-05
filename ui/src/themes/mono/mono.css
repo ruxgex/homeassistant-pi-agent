@@ -1,0 +1,142 @@
+/*
+ * Mono: a screen in a dim room that shouldn't draw the eye. Near-black, one family, hairlines
+ * instead of glass. The only colour on screen is a light's real colour, because that's data.
+ * Something that is on inverts to white, so state reads from across the room.
+ */
+:root[data-theme="mono"] {
+	color-scheme: dark;
+	--bg: oklch(0.15 0.004 270);
+	--backdrop: oklch(0.15 0.004 270);
+	--ink: oklch(0.97 0.002 270);
+	--ink-2: oklch(0.74 0.004 270);
+	--ink-3: oklch(0.62 0.004 270);
+	--line: oklch(0.28 0.004 270);
+	--glass: oklch(0.19 0.004 270);
+	--glass-strong: oklch(0.19 0.004 270);
+	--hover: oklch(0.25 0.004 270);
+	--card: oklch(0.185 0.004 270);
+	--card-line: oklch(0.27 0.004 270);
+	--card-radius: 12px;
+	--fill: oklch(0.23 0.004 270);
+	--fill-hover: oklch(0.27 0.004 270);
+	--fill-on: oklch(0.32 0.004 270);
+	--control-bg: oklch(0.22 0.004 270);
+	--pane: oklch(0.185 0.004 270);
+	--pane-hover: oklch(0.21 0.004 270);
+	--pane-focus: oklch(0.21 0.004 270);
+	--pane-line: oklch(0.28 0.004 270);
+	--pane-line-hover: oklch(0.36 0.004 270);
+	--pane-line-focus: oklch(0.56 0.004 270);
+	--pane-blur: none;
+	--pane-shadow: none;
+	--pane-text-shadow: none;
+	--pane-ink-2: oklch(0.74 0.004 270);
+	--pane-ink-3: oklch(0.62 0.004 270);
+	--w-text-shadow: none;
+	--shadow-lg: 0 16px 32px -20px oklch(0.05 0 0 / 0.8);
+	--primary: oklch(0.97 0.002 270);
+	--on-primary: oklch(0.17 0.004 270);
+	--strong: oklch(0.97 0.002 270);
+	--on-strong: oklch(0.17 0.004 270);
+	--selection: oklch(0.97 0.002 270 / 0.25);
+	--focus: oklch(0.97 0.002 270 / 0.8);
+	--scrim: oklch(0.1 0.004 270 / 0.8);
+	--glow: 0;
+	--heat: oklch(0.97 0.002 270);
+	--cool: oklch(0.74 0.004 270);
+	--series-1: oklch(0.97 0.002 270);
+	--series-2: oklch(0.74 0.004 270);
+	--series-3: oklch(0.97 0.002 270);
+	--series-4: oklch(0.74 0.004 270);
+	--display: var(--sans);
+	--ok: oklch(0.97 0.002 270);
+	--warn: oklch(0.82 0.1 80);
+	--on-warn: oklch(0.17 0.004 270);
+	--bad: oklch(0.7 0.16 25);
+	--row-radius: 8px;
+}
+
+/* On: the card inverts, and everything inside follows through the tokens. */
+:root[data-theme="mono"] .panel.is-on {
+	--ink: oklch(0.17 0.004 270);
+	--ink-2: oklch(0.38 0.004 270);
+	--ink-3: oklch(0.5 0.004 270);
+	--line: oklch(0.84 0.002 270);
+	--fill: oklch(0.91 0.002 270);
+	--fill-hover: oklch(0.87 0.002 270);
+	--fill-on: oklch(0.82 0.002 270);
+	--strong: oklch(0.17 0.004 270);
+	--on-strong: oklch(0.97 0.002 270);
+	--card: oklch(0.97 0.002 270);
+	--card-line: oklch(0.97 0.002 270);
+}
+
+/* Four series can't differ by colour here: the pairs differ by dash. */
+:root[data-theme="mono"] .chart-line.series-2,
+:root[data-theme="mono"] .chart-line.series-3 {
+	stroke-dasharray: 4 4;
+}
+
+/* One sans carries everything: numbers lean on weight, not a display face. */
+:root[data-theme="mono"] .w-big,
+:root[data-theme="mono"] .w-huge {
+	font-weight: 500;
+	letter-spacing: -0.03em;
+}
+
+:root[data-theme="mono"] .w-orb-value,
+:root[data-theme="mono"] .w-target b {
+	font-weight: 500;
+}
+
+:root[data-theme="mono"] .brand h1 {
+	font-size: 22px;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+
+:root[data-theme="mono"] .empty h2 {
+	font-weight: 600;
+	font-size: clamp(26px, 3.4vw, 34px);
+	letter-spacing: -0.03em;
+}
+
+:root[data-theme="mono"] .outside b {
+	font-weight: 600;
+	font-size: 13px;
+}
+
+:root[data-theme="mono"] .pill,
+:root[data-theme="mono"] .suggest button,
+:root[data-theme="mono"] .seg button,
+:root[data-theme="mono"] .back,
+:root[data-theme="mono"] .outside {
+	border-radius: var(--row-radius);
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+
+:root[data-theme="mono"] .composer,
+:root[data-theme="mono"] .whisper,
+:root[data-theme="mono"] .confirm {
+	border-radius: 12px;
+}
+
+:root[data-theme="mono"] .round {
+	border-radius: var(--row-radius);
+}
+
+:root[data-theme="mono"] .send {
+	border-radius: var(--row-radius);
+}
+
+:root[data-theme="mono"] .menu {
+	border-radius: 12px;
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+
+:root[data-theme="mono"] .menu button,
+:root[data-theme="mono"] .menu a {
+	border-radius: var(--row-radius);
+}

@@ -1,11 +1,14 @@
 import type { UIMessage } from "@tanstack/ai-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { useAmbientSky } from "./ambient";
 import { ApiError, api, type SavedSummary } from "./api";
 import { newId, Chat } from "./chat/Chat";
-import { Aurora, HTML_MODE, type Mood, Orb, Skybox } from "./components";
 import { Gallery } from "./Gallery";
 import { connectLive, useLive } from "./live";
+import { readPref, writePref } from "./prefs";
+import { THEMES, useTheme } from "./themes/store";
+import { ThemedBackdrop } from "./themes/ThemedBackdrop";
+import { ThemePage } from "./themes/ThemePage";
+import type { Mood } from "./themes/types";
 import { Dashboard } from "./widgets/Dashboard";
 import { fmtNumber, WEATHER_WORDS } from "./widgets/format";
 
@@ -19,23 +22,6 @@ function useHash(): string {
 	return hash;
 }
 
-function readPref(key: string, fallback: boolean): boolean {
-	try {
-		const v = localStorage.getItem(`casa.${key}`);
-		return v === null ? fallback : v === "1";
-	} catch {
-		return fallback;
-	}
-}
-
-function writePref(key: string, value: boolean) {
-	try {
-		localStorage.setItem(`casa.${key}`, value ? "1" : "0");
-	} catch {
-		// private mode
-	}
-}
-
 function greeting(): string {
 	const h = new Date().getHours();
 	return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
@@ -46,6 +32,9 @@ const SUGGESTIONS = ["Show me the living room", "Build an energy dashboard", "Wh
 export function App() {
 	const hash = useHash();
 	const [auth, setAuth] = useState<"checking" | "ok" | "login">("checking");
+	const { chosen } = useTheme();
+	const picking = !chosen || hash === "#themes";
+	const demo = useLive((s) => s.demo);
 	useEffect(() => {
 		if (hash === "#components") return;
 		api
@@ -53,23 +42,18 @@ export function App() {
 			.then(() => setAuth("ok"))
 			.catch((err) => setAuth(err instanceof ApiError && err.status === 401 ? "login" : "ok"));
 	}, [hash]);
+	// The picker and the gallery run on a made-up home; the real one connects when they're done.
 	useEffect(() => {
-		if (auth === "ok" && hash !== "#components") connectLive();
-	}, [auth, hash]);
+		if (auth === "ok" && hash !== "#components" && !picking) connectLive();
+	}, [auth, hash, picking]);
 
 	if (hash === "#components") return <Gallery />;
 	if (auth === "login") return <Login onDone={() => setAuth("ok")} />;
-	if (auth === "checking") return <Backdrop />;
+	if (auth === "checking") return <ThemedBackdrop />;
+	if (picking) return <ThemePage firstRun={!chosen} />;
+	// Leaving the gallery or the picker: Home must never render the made-up home as if it were real.
+	if (demo) return <ThemedBackdrop />;
 	return <Home />;
-}
-
-/**
- * Behind everything: the live sky outside (time of day, season, weather), or, with the menu's
- * "Live sky" off, the older lamp-lit room that only the weather tints.
- */
-function Backdrop({ mood = "idle", level = 0, lamp = !readPref("sky", true) }: { mood?: Mood; level?: number; lamp?: boolean }) {
-	const { sky, env } = useAmbientSky();
-	return lamp ? <Aurora className="backdrop" mood={mood} level={level} sky={sky} /> : <Skybox className="backdrop" mood={mood} level={level} sky={sky} env={env} />;
 }
 
 function Home() {
@@ -78,7 +62,10 @@ function Home() {
 	const level = useLive((s) => s.level);
 	const [threadId, setThreadId] = useState(newId);
 	const [speak, setSpeak] = useState(() => readPref("speak", false));
-	const [liveSky, setLiveSky] = useState(() => readPref("sky", true));
+	const { id: themeId, pack } = useTheme();
+	const { Presence } = pack;
+	// A theme's menu switches live in prefs; changing one re-renders the backdrop, which reads them.
+	const [, setOptionsChanged] = useState(0);
 	const [expanded, setExpanded] = useState(false);
 	const [menu, setMenu] = useState(false);
 	const [saves, setSaves] = useState<SavedSummary[]>();
@@ -135,7 +122,7 @@ function Home() {
 	const widgets = dashboard?.widgets ?? [];
 	const mood = (snapshot?.voice.state ?? "idle") as Mood;
 	const ha = snapshot?.ha;
-	const { ambient } = useAmbientSky();
+	const ambient = useLive((s) => s.snapshot?.ambient ?? undefined);
 	const outside = ambient?.condition ? (WEATHER_WORDS[ambient.condition] ?? ambient.condition.replace(/[-_]/g, " ")) : undefined;
 
 	useEffect(() => {
@@ -147,7 +134,7 @@ function Home() {
 
 	return (
 		<div className={`app ${widgets.length ? "has-widgets" : "is-empty"}`}>
-			<Backdrop mood={mood} level={level} lamp={!liveSky} />
+			<ThemedBackdrop mood={mood} level={level} />
 			<header className="top">
 				<div className="brand">
 					<h1>{dashboard?.title || "Casa"}</h1>
@@ -225,17 +212,23 @@ function Home() {
 						>
 							Speak replies on the device <span className="check">{speak ? "on" : "off"}</span>
 						</button>
-						<button
-							type="button"
-							role="menuitemcheckbox"
-							aria-checked={liveSky}
-							onClick={() => {
-								writePref("sky", !liveSky);
-								setLiveSky(!liveSky);
-							}}
-						>
-							Live sky backdrop <span className="check">{liveSky ? "on" : "off"}</span>
-						</button>
+						{pack.options?.map((o) => {
+							const on = readPref(o.key, o.default);
+							return (
+								<button
+									key={o.key}
+									type="button"
+									role="menuitemcheckbox"
+									aria-checked={on}
+									onClick={() => {
+										writePref(o.key, !on);
+										setOptionsChanged((n) => n + 1);
+									}}
+								>
+									{o.label} <span className="check">{on ? "on" : "off"}</span>
+								</button>
+							);
+						})}
 						<button type="button" role="menuitemcheckbox" aria-checked={snapshot?.voice.muted} onClick={() => api.mute(!snapshot?.voice.muted)}>
 							Wake word <span className="check">{snapshot?.voice.muted ? "muted" : "on"}</span>
 						</button>
@@ -245,6 +238,9 @@ function Home() {
 							</button>
 						) : null}
 						<hr />
+						<a role="menuitem" href="#themes">
+							Theme <span className="check">{THEMES.find((t) => t.id === themeId)?.name ?? "Base"}</span>
+						</a>
 						<a role="menuitem" href="#components">
 							Component library
 						</a>
@@ -252,7 +248,7 @@ function Home() {
 							Diagnostics panel
 						</a>
 						<div className="menu-meta">
-							<span>{HTML_MODE === "html-in-canvas" ? "html-in-canvas" : "WebGL overlay"}</span>
+							{pack.note ? <span>{pack.note.split(":")[0]}</span> : null}
 							<span>{!connected ? "reconnecting" : !ha?.configured ? "no Home Assistant" : ha.connected ? "Home Assistant live" : `Home Assistant: ${ha.error ?? "connecting"}`}</span>
 						</div>
 							</>
@@ -266,7 +262,7 @@ function Home() {
 					<Dashboard widgets={widgets} />
 				) : snapshot ? (
 					<div className="empty">
-						<Orb className="hero-orb" mood={mood} level={level} />
+						<Presence className="hero-orb" mood={mood} level={level} />
 						<h2>{greeting()}.</h2>
 						<p>Ask for anything. Ask to see something, and it appears here.</p>
 						<div className="suggest">
@@ -309,6 +305,7 @@ function Toasts() {
 }
 
 function Login({ onDone }: { onDone: () => void }) {
+	const { Presence } = useTheme().pack;
 	const [token, setToken] = useState("");
 	const [error, setError] = useState<string>();
 	const submit = (e: FormEvent) => {
@@ -320,9 +317,9 @@ function Login({ onDone }: { onDone: () => void }) {
 	};
 	return (
 		<div className="app is-empty">
-			<Backdrop />
+			<ThemedBackdrop />
 			<form className="login" onSubmit={submit}>
-				<Orb className="hero-orb small" />
+				<Presence className="hero-orb small" />
 				<input type="password" autoFocus placeholder="Password" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Password" />
 				{error ? <p className="error">{error}</p> : null}
 			</form>

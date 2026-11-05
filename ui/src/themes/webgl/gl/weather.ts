@@ -3,6 +3,7 @@
  * values each frame (`u_wx`, `u_wx2`), so rain starts on the whole screen at once and a lightning
  * flash lights every pane of glass at the same instant.
  */
+import { clockDay } from "../../../clock";
 import { REDUCED_MOTION } from "./engine";
 
 export interface SkyParams {
@@ -49,12 +50,6 @@ export function skyFor(condition: string | undefined, isDay = true): SkyParams {
 		default:
 			return p;
 	}
-}
-
-/** Whether it is daytime by the local clock, for when Home Assistant has no sun entity. */
-export function clockDay(date = new Date()): boolean {
-	const h = date.getHours();
-	return h >= 7 && h < 20;
 }
 
 const KEYS = ["clouds", "rain", "snow", "fog", "storm", "wind", "day"] as const;

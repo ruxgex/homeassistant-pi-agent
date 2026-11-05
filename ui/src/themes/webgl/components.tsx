@@ -2,26 +2,25 @@
  * Casa's WebGL component library. Every component is a <Surface>: a shader with live HTML
  * inside that, with html-in-canvas, is itself drawn through the shader (lit, refracted,
  * rippled, dissolved) and stays interactive. Components are presentational: they know
- * nothing about Home Assistant (see ../widgets for that).
+ * nothing about Home Assistant (see ui/src/widgets for that).
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { hexToRgb } from "../gl/engine";
-import { AURORA, ORB } from "../gl/effects/atmosphere";
-import { GLASS, SKY } from "../gl/effects/ambient";
-import { CHART, NEON, THERMAL, WAVE } from "../gl/effects/data";
-import { FILL, GLOW, LIQUID, SHUTTER } from "../gl/effects/devices";
-import { SKYBOX } from "../gl/effects/skybox";
-import { angleDiff, type Environment, heading } from "../gl/sky";
-import { Surface, type SurfaceProps } from "../gl/Surface";
-import { type SkyParams, setSky } from "../gl/weather";
+import type { GlowLight, Mood } from "../types";
+import { hexToRgb } from "./gl/engine";
+import { AURORA, ORB } from "./gl/effects/atmosphere";
+import { GLASS, SKY } from "./gl/effects/ambient";
+import { CHART, NEON, THERMAL, WAVE } from "./gl/effects/data";
+import { FILL, GLOW, LIQUID, SHUTTER } from "./gl/effects/devices";
+import { SKYBOX } from "./gl/effects/skybox";
+import { angleDiff, type Environment, heading } from "./gl/sky";
+import { Surface, type SurfaceProps } from "./gl/Surface";
+import { type SkyParams, setSky } from "./gl/weather";
 
-export { Surface } from "../gl/Surface";
-export { HTML_MODE } from "../gl/engine";
-export { clockDay, type SkyParams, skyFor } from "../gl/weather";
+export { Surface } from "./gl/Surface";
+export { HTML_MODE } from "./gl/engine";
+export { type SkyParams, skyFor } from "./gl/weather";
 
 type CardProps = Omit<SurfaceProps, "effect" | "uniforms" | "snap"> & { children?: ReactNode };
-
-export type Mood = "idle" | "listening" | "thinking" | "speaking";
 
 export function moodWeights(mood: Mood): [number, number, number, number] {
 	return [mood === "idle" ? 1 : 0, mood === "listening" ? 1 : 0, mood === "thinking" ? 1 : 0, mood === "speaking" ? 1 : 0];
@@ -159,17 +158,6 @@ export function Orb({ mood = "idle", level = 0, ...rest }: CardProps & { mood?: 
 	);
 }
 
-export interface GlowLight {
-	on: boolean;
-	/** Brightness 0..1. */
-	level: number;
-	/** "#rrggbb" or rgb 0..1. */
-	color: string | [number, number, number];
-	/** Position in the card, uv with y up. */
-	x: number;
-	y: number;
-}
-
 /** Lights as volumetric glows in their real colours; the HTML inside is lit by them. */
 export function GlowPanel({ lights, ...rest }: CardProps & { lights: GlowLight[] }) {
 	const lp = new Float32Array(32);
@@ -279,6 +267,3 @@ export const LIBRARY = [
 	{ name: "ShutterPanel", about: "Roller shutter with daylight leaking through the slats." },
 	{ name: "GlassPanel", about: "Liquid glass caustics and a dispersive pointer lens." },
 ] as const;
-
-export { hexToRgb };
-export const rgbToHex = (rgb: number[]) => `#${rgb.map((v) => Math.round(Math.min(Math.max(v, 0), 255)).toString(16).padStart(2, "0")).join("")}`;

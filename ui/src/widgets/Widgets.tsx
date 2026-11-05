@@ -1,22 +1,12 @@
-import { type PointerEvent as RPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { isDaytime, useClockDay } from "../ambient";
+import { type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import {
-	FillPanel,
-	GlassPanel,
-	GlowPanel,
-	LiquidOrb,
-	NeonChart,
-	NeonSpark,
-	rgbToHex,
-	ShutterPanel,
-	SkyPanel,
-	skyFor,
-	ThermalRing,
-	WavePanel,
-} from "../components";
+import { isDaytime, useClockDay } from "../clock";
 import { type EntityState, setOptimistic, useEntities, useEntity, useLive, type Widget } from "../live";
-import { clamp01, fmtNumber, fmtState, isOn, lightColor, normalise, num, rangeFor, relTime, SERIES_COLORS, shortName, UNAVAILABLE } from "./format";
+import { usePack } from "../themes/store";
+import { clamp01, fmtNumber, fmtState, isOn, lightColor, normalise, num, rangeFor, relTime, rgbToHex, shortName, UNAVAILABLE } from "./format";
+
+/** A theme's exit may never finish (an offscreen shader doesn't draw): the widget goes anyway. */
+const EXIT_LIMIT_MS = 1500;
 
 export interface WidgetViewProps {
 	widget: Widget;
@@ -91,6 +81,7 @@ function useDragOrTap(onTap: () => void, onDrag: (v: number) => void, onCommit: 
 // ── light ──────────────────────────────────────────────────────────────────
 
 function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { LightPanel } = usePack().panels;
 	const states = useEntities(widget.entities);
 	const [drag, setDrag] = useState<number>();
 	const single = widget.entities.length === 1;
@@ -123,7 +114,7 @@ function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	if (single) {
 		const pct = Math.round((drag ?? level(s0)) * 100);
 		return (
-			<GlowPanel {...c} accent={accent} lights={lights} {...gestures}>
+			<LightPanel {...c} accent={accent} lights={lights} {...gestures}>
 				<div className="w-fill">
 					<Title sub={s0?.area}>{widget.title ?? s0?.name ?? widget.entities[0]}</Title>
 					<div className="w-foot">
@@ -131,12 +122,12 @@ function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 						<div className="w-hint">tap · drag</div>
 					</div>
 				</div>
-			</GlowPanel>
+			</LightPanel>
 		);
 	}
 	const area = widget.title ?? s0?.area ?? "Lights";
 	return (
-		<GlowPanel {...c} accent={accent} lights={lights}>
+		<LightPanel {...c} accent={accent} lights={lights}>
 			<div className="w-fill">
 				<Title sub={`${states.filter(isOn).length} of ${states.length} on`}>{area}</Title>
 				<div className="w-pills">
@@ -148,13 +139,14 @@ function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					))}
 				</div>
 			</div>
-		</GlowPanel>
+		</LightPanel>
 	);
 }
 
 // ── toggle / scene ─────────────────────────────────────────────────────────
 
 function ToggleWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { SwitchPanel } = usePack().panels;
 	const states = useEntities(widget.entities);
 	const on = states.filter(isOn).length / Math.max(states.length, 1);
 	const toggle = (id: string, s?: EntityState) => {
@@ -163,7 +155,7 @@ function ToggleWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	};
 	const single = states.length === 1;
 	return (
-		<FillPanel {...c} accent={widget.accent ?? "#e3a15e"} on={on > 0} onClick={single ? () => toggle(widget.entities[0], states[0]) : undefined}>
+		<SwitchPanel {...c} accent={widget.accent} on={on > 0} onClick={single ? () => toggle(widget.entities[0], states[0]) : undefined}>
 			<div className="w-fill" style={{ cursor: single ? "pointer" : undefined }}>
 				<Title sub={single ? states[0]?.area : `${states.filter(isOn).length} of ${states.length} on`}>{widget.title ?? (single ? states[0]?.name : "Switches")}</Title>
 				{single ? (
@@ -180,14 +172,15 @@ function ToggleWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					</div>
 				)}
 			</div>
-		</FillPanel>
+		</SwitchPanel>
 	);
 }
 
 function SceneWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { CardPanel } = usePack().panels;
 	const states = useEntities(widget.entities);
 	return (
-		<GlassPanel {...c} accent={widget.accent ?? "#d58b6c"} lens={0.6}>
+		<CardPanel {...c} accent={widget.accent} tone="scene">
 			<div className="w-fill">
 				<Title>{widget.title ?? "Scenes"}</Title>
 				<div className="w-pills">
@@ -198,18 +191,19 @@ function SceneWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					))}
 				</div>
 			</div>
-		</GlassPanel>
+		</CardPanel>
 	);
 }
 
 // ── numbers ────────────────────────────────────────────────────────────────
 
 function GaugeWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+	const { GaugePanel } = usePack().panels;
 	const s = useEntity(widget.entities[0]);
 	const [lo, hi] = rangeFor(s, widget.props);
 	const v = num(s);
 	return (
-		<LiquidOrb {...c} accent={widget.accent ?? "#7cc3a4"} value={v === undefined ? 0 : (v - lo) / (hi - lo)}>
+		<GaugePanel {...c} accent={widget.accent} value={v === undefined ? 0 : (v - lo) / (hi - lo)}>
 			<div className="w-center">
 				<div className="w-orb-value">
 					<span>{fmtNumber(v, widget.props.decimals)}</span>
@@ -217,7 +211,7 @@ function GaugeWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 				</div>
 				<div className="w-orb-label">{widget.title ?? widget.props.label ?? s?.name}</div>
 			</div>
-		</LiquidOrb>
+		</GaugePanel>
 	);
 }
 
@@ -273,6 +267,7 @@ function demoSeries(id: string, demo?: boolean, end = 20): { t: number; v: numbe
 }
 
 function StatWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { SparkPanel } = usePack().panels;
 	const s = useEntity(widget.entities[0]);
 	const hours = Number(widget.props.hours) || 24;
 	const hist = useHistory(widget.entities, hours, demo)[widget.entities[0]] ?? [];
@@ -281,7 +276,7 @@ function StatWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const v = num(s);
 	const delta = vals.length > 1 && v !== undefined ? v - vals[0] : undefined;
 	return (
-		<NeonSpark {...c} accent={widget.accent ?? "#e8b46a"} data={data[0]}>
+		<SparkPanel {...c} accent={widget.accent} data={data[0]}>
 			<div className="w-fill">
 				<Title sub={`${hours} h`}>{widget.title ?? s?.name}</Title>
 				<div className="w-stat">
@@ -294,18 +289,20 @@ function StatWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					) : null}
 				</div>
 			</div>
-		</NeonSpark>
+		</SparkPanel>
 	);
 }
 
 function ChartWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { panels, seriesColors } = usePack();
+	const { ChartPanel } = panels;
 	const states = useEntities(widget.entities);
 	const hours = Number(widget.props.hours) || 24;
 	const hist = useHistory(widget.entities, hours, demo);
 	const series = widget.entities.map((id) => (hist[id] ?? []).map((p) => p.v));
 	const units = new Set(states.map((s) => s?.unit ?? ""));
 	const { data, min, max } = normalise(series, units.size <= 1);
-	const colors = widget.entities.map((_, i) => (i === 0 && widget.accent ? widget.accent : SERIES_COLORS[i % SERIES_COLORS.length]));
+	const colors = widget.entities.map((_, i) => (i === 0 && widget.accent ? widget.accent : seriesColors[i % seriesColors.length]));
 	const [hover, setHover] = useState<number>();
 	// The plot starts under the title and legend, however many lines the legend wraps to.
 	const head = useRef<HTMLDivElement>(null);
@@ -325,7 +322,7 @@ function ChartWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	};
 	const at = (vals: number[], x: number) => vals[Math.round(x * (vals.length - 1))];
 	return (
-		<NeonChart {...c} accent={colors[0]} series={data} colors={colors} top={top} onPointerMove={onMove} onPointerLeave={() => setHover(undefined)}>
+		<ChartPanel {...c} accent={widget.accent} series={data} colors={colors} top={top} onPointerMove={onMove} onPointerLeave={() => setHover(undefined)}>
 			<div className="w-fill">
 				<div ref={head}>
 					<Title sub={`${hours} h${units.size === 1 && max > min ? ` · ${fmtNumber(min)}–${fmtNumber(max)} ${[...units][0]}` : ""}`}>{widget.title ?? "Trend"}</Title>
@@ -335,7 +332,7 @@ function ChartWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 							const val = hover !== undefined && vals.length ? at(vals, hover) : num(states[i]);
 							return (
 								<span key={id} className="legend-item">
-									<i style={{ background: colors[i], boxShadow: `0 0 8px ${colors[i]}` }} />
+									<i style={{ "--dot": colors[i] } as CSSProperties} />
 									{shortName(states[i]) || id}
 									<b>
 										{fmtNumber(val)}
@@ -352,13 +349,14 @@ function ChartWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					</div>
 				) : null}
 			</div>
-		</NeonChart>
+		</ChartPanel>
 	);
 }
 
 // ── climate / weather / media / cover ──────────────────────────────────────
 
 function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { ThermostatPanel } = usePack().panels;
 	const id = widget.entities[0];
 	const s = useEntity(id);
 	const a = s?.attributes ?? {};
@@ -377,9 +375,9 @@ function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 		void call(id, "set_temperature", { temperature: next }, demo);
 	};
 	return (
-		<ThermalRing
+		<ThermostatPanel
 			{...c}
-			accent={widget.accent ?? (mode === "cool" ? "#7fb2d9" : "#f08a4b")}
+			accent={widget.accent}
 			current={current === undefined ? 0 : (current - lo) / (hi - lo)}
 			target={target === undefined ? 0 : (target - lo) / (hi - lo)}
 			mode={mode}
@@ -410,11 +408,12 @@ function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 						</div>
 					</div>
 			</div>
-		</ThermalRing>
+		</ThermostatPanel>
 	);
 }
 
 function WeatherWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+	const { WeatherPanel } = usePack().panels;
 	const s = useEntity(widget.entities[0]);
 	const a = s?.attributes ?? {};
 	const sun = useLive((x) => x.snapshot?.entities["sun.sun"]);
@@ -423,7 +422,7 @@ function WeatherWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) 
 	const isDay = sun ? sun.state === "above_horizon" : isDaytime(ambient, clock);
 	const cond = s?.state ?? "sunny";
 	return (
-		<SkyPanel {...c} accent={widget.accent ?? "#a9c6dc"} sky={skyFor(cond === "sunny" && !isDay ? "clear-night" : cond, isDay && cond !== "clear-night")}>
+		<WeatherPanel {...c} accent={widget.accent} condition={cond} day={isDay}>
 			<div className="w-fill">
 				<Title sub={fmtState(s)}>{widget.title ?? s?.name ?? "Weather"}</Title>
 				<div className="w-foot">
@@ -441,11 +440,12 @@ function WeatherWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) 
 					</div>
 				</div>
 			</div>
-		</SkyPanel>
+		</WeatherPanel>
 	);
 }
 
 function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { MediaPanel } = usePack().panels;
 	const id = widget.entities[0];
 	const s = useEntity(id);
 	const a = s?.attributes ?? {};
@@ -459,7 +459,7 @@ function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const dur = Number(a.media_duration) || 0;
 	const pos = (Number(a.media_position) || 0) + (playing ? tick : 0);
 	return (
-		<WavePanel {...c} accent={widget.accent ?? "#e0909c"} playing={playing} volume={typeof a.volume_level === "number" ? a.volume_level : 0.5} progress={dur ? Math.min(pos / dur, 1) : 0}>
+		<MediaPanel {...c} accent={widget.accent} playing={playing} volume={typeof a.volume_level === "number" ? a.volume_level : 0.5} progress={dur ? Math.min(pos / dur, 1) : 0}>
 			<div className="w-fill">
 				<Title sub={s?.name}>{widget.title ?? "Now playing"}</Title>
 				<div className="w-media">
@@ -488,11 +488,12 @@ function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					</div>
 				</div>
 			</div>
-		</WavePanel>
+		</MediaPanel>
 	);
 }
 
 function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { CoverPanel } = usePack().panels;
 	const [sel, setSel] = useState(0);
 	const states = useEntities(widget.entities);
 	const id = widget.entities[Math.min(sel, widget.entities.length - 1)];
@@ -516,7 +517,7 @@ function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	);
 	const pos = drag ?? posOf(s);
 	return (
-		<ShutterPanel {...c} accent={widget.accent ?? "#f0c48a"} position={pos} {...gestures}>
+		<CoverPanel {...c} accent={widget.accent} position={pos} {...gestures}>
 			<div className="w-fill">
 				<Title sub={states.length > 1 ? undefined : s?.area}>{widget.title ?? s?.name}</Title>
 				{states.length > 1 ? (
@@ -533,17 +534,18 @@ function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 					<div className="w-hint">{fmtState(s)} · drag</div>
 				</div>
 			</div>
-		</ShutterPanel>
+		</CoverPanel>
 	);
 }
 
 // ── lists and notes ────────────────────────────────────────────────────────
 
 function EntitiesWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+	const { CardPanel } = usePack().panels;
 	const states = useEntities(widget.entities);
 	const area = states[0]?.area;
 	return (
-		<GlassPanel {...c} accent={widget.accent ?? "#c9a27a"}>
+		<CardPanel {...c} accent={widget.accent} tone="entities">
 			<div className="w-fill">
 				<Title>{widget.title ?? area ?? "Status"}</Title>
 				<ul className="w-list">
@@ -555,7 +557,7 @@ function EntitiesWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common)
 					))}
 				</ul>
 			</div>
-		</GlassPanel>
+		</CardPanel>
 	);
 }
 
@@ -585,8 +587,9 @@ function Markdown({ text }: { text: string }) {
 }
 
 function NoteWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+	const { CardPanel } = usePack().panels;
 	return (
-		<GlassPanel {...c} accent={widget.accent ?? "#d8b48a"}>
+		<CardPanel {...c} accent={widget.accent} tone="note">
 			<div className="w-fill w-note">
 				{widget.title ? (
 					<Title>
@@ -596,7 +599,7 @@ function NoteWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 				) : null}
 				<Markdown text={String(widget.props.text ?? "")} />
 			</div>
-		</GlassPanel>
+		</CardPanel>
 	);
 }
 
@@ -616,6 +619,13 @@ const VIEWS: Record<Widget["kind"], (p: WidgetViewProps & Common) => ReactNode> 
 };
 
 export function WidgetView(props: WidgetViewProps) {
+	const { leaving, onLeft } = props;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only the start of the exit matters
+	useEffect(() => {
+		if (!leaving) return;
+		const timer = window.setTimeout(() => onLeft?.(), EXIT_LIMIT_MS);
+		return () => clearTimeout(timer);
+	}, [leaving]);
 	const View = VIEWS[props.widget.kind] ?? EntitiesWidget;
 	return <View {...props} className={`widget size-${props.widget.size} kind-${props.widget.kind}`} />;
 }

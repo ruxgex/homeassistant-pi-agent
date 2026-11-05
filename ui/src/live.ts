@@ -73,11 +73,13 @@ export interface LiveStore {
 	level: number;
 	/** Bumped when optimistic overrides change. */
 	guess: number;
+	/** The snapshot is the made-up home of the gallery or the theme picker. */
+	demo: boolean;
 }
 
 type CustomListener = (name: string, value: any) => void;
 
-let store: LiveStore = { connected: false, level: 0, guess: 0 };
+let store: LiveStore = { connected: false, level: 0, guess: 0, demo: false };
 const listeners = new Set<() => void>();
 const customListeners = new Set<CustomListener>();
 let source: EventSource | undefined;
@@ -178,12 +180,12 @@ export function useEntity(entityId: string | undefined): EntityState | undefined
 export function setDemoSnapshot(snapshot: LiveSnapshot): void {
 	// Real deltas must not land on the demo state, and the demo must not outlive the gallery.
 	disconnectLive();
-	set({ snapshot, connected: true });
+	set({ snapshot, connected: true, demo: true });
 }
 
 /** Leaving the gallery: drop the demo state; the next connectLive() brings a fresh real snapshot. */
 export function endDemo(): void {
-	set({ snapshot: undefined, connected: false });
+	set({ snapshot: undefined, connected: false, demo: false });
 }
 
 export function getLiveEntity(id: string): EntityState | undefined {

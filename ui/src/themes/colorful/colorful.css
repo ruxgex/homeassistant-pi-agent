@@ -1,0 +1,170 @@
+/*
+ * Colorful: a tablet on the kitchen wall in daylight. A pale page, one dark ink, and each kind of
+ * device with its own colour. The colours stay light enough that the one ink reads on all of them.
+ * Colour means active: a light or switch that is off is plain grey until it comes on.
+ */
+:root[data-theme="colorful"] {
+	color-scheme: light;
+	--bg: oklch(0.97 0.004 265);
+	--backdrop: oklch(0.97 0.004 265);
+	--ink: oklch(0.24 0.035 275);
+	--ink-2: oklch(0.38 0.03 275);
+	--ink-3: oklch(0.47 0.025 275);
+	--line: oklch(0.24 0.035 275 / 0.14);
+	--glass: oklch(0.995 0.002 265);
+	--glass-strong: oklch(0.995 0.002 265);
+	--hover: oklch(0.24 0.035 275 / 0.07);
+	--card: oklch(0.995 0.002 265);
+	--card-line: transparent;
+	--card-radius: 20px;
+	--fill: oklch(0.24 0.035 275 / 0.07);
+	--fill-hover: oklch(0.24 0.035 275 / 0.12);
+	--fill-on: oklch(0.24 0.035 275 / 0.16);
+	--control-bg: oklch(0.995 0.002 265 / 0.85);
+	--pane: oklch(0.995 0.002 265);
+	--pane-hover: oklch(0.995 0.002 265);
+	--pane-focus: oklch(0.995 0.002 265);
+	--pane-line: oklch(0.24 0.035 275 / 0.14);
+	--pane-line-hover: oklch(0.24 0.035 275 / 0.26);
+	--pane-line-focus: oklch(0.45 0.19 280);
+	--pane-blur: none;
+	--pane-shadow: 0 8px 24px -16px oklch(0.24 0.035 275 / 0.4);
+	--pane-text-shadow: none;
+	--pane-ink-2: oklch(0.38 0.03 275);
+	--pane-ink-3: oklch(0.47 0.025 275);
+	--w-text-shadow: none;
+	--shadow-lg: 0 16px 36px -20px oklch(0.24 0.035 275 / 0.5);
+	--primary: oklch(0.45 0.19 280);
+	--on-primary: oklch(0.985 0.005 280);
+	--strong: oklch(0.24 0.035 275);
+	--on-strong: oklch(0.97 0.004 265);
+	--selection: oklch(0.45 0.19 280 / 0.25);
+	--focus: oklch(0.45 0.19 280);
+	--scrim: oklch(0.97 0.004 265 / 0.8);
+	--glow: 0;
+	--heat: oklch(0.24 0.035 275);
+	--cool: oklch(0.24 0.035 275);
+	--series-1: oklch(0.47 0.2 280);
+	--series-2: oklch(0.55 0.13 165);
+	--series-3: oklch(0.58 0.21 15);
+	--series-4: oklch(0.6 0.13 65);
+	--display: var(--sans);
+	--ok: oklch(0.55 0.15 150);
+	--warn: oklch(0.8 0.15 80);
+	--on-warn: oklch(0.24 0.035 275);
+	--bad: oklch(0.52 0.2 25);
+	--tile-off: oklch(0.92 0.006 265);
+}
+
+/* Each kind's colour, one hue apart from its neighbours and all at a similar lightness. */
+:root[data-theme="colorful"] .kind-light {
+	--tile: oklch(0.89 0.16 95);
+}
+:root[data-theme="colorful"] .kind-toggle {
+	--tile: oklch(0.85 0.1 300);
+}
+:root[data-theme="colorful"] .kind-scene {
+	--tile: oklch(0.86 0.1 350);
+}
+:root[data-theme="colorful"] .kind-gauge {
+	--tile: oklch(0.87 0.13 165);
+}
+:root[data-theme="colorful"] .kind-stat {
+	--tile: oklch(0.87 0.09 225);
+}
+:root[data-theme="colorful"] .kind-climate {
+	--tile: oklch(0.85 0.12 45);
+}
+:root[data-theme="colorful"] .kind-weather {
+	--tile: oklch(0.87 0.09 245);
+}
+:root[data-theme="colorful"] .kind-media {
+	--tile: oklch(0.85 0.11 325);
+}
+:root[data-theme="colorful"] .kind-cover {
+	--tile: oklch(0.89 0.14 125);
+}
+:root[data-theme="colorful"] .kind-note {
+	--tile: oklch(0.94 0.08 100);
+}
+
+:root[data-theme="colorful"] .panel {
+	background: var(--tile, var(--card));
+}
+
+/*
+ * A colour someone asked for, or a light's real colour, takes over the tile. Mixed with the paper
+ * so the dark ink still reads on any colour, even a deep blue. Charts and lists stay on white.
+ */
+:root[data-theme="colorful"] .panel[style*="--accent"] {
+	background: color-mix(in oklab, var(--accent) 62%, oklch(0.995 0.002 265));
+}
+
+:root[data-theme="colorful"] .panel.kind-chart,
+:root[data-theme="colorful"] .panel.kind-entities {
+	background: var(--card);
+}
+
+:root[data-theme="colorful"] .panel.kind-light:not(.is-on),
+:root[data-theme="colorful"] .panel.kind-toggle:not(.is-on) {
+	background: var(--tile-off);
+}
+
+:root[data-theme="colorful"] .w-big,
+:root[data-theme="colorful"] .w-huge {
+	font-weight: 700;
+	letter-spacing: -0.035em;
+}
+
+:root[data-theme="colorful"] .w-orb-value,
+:root[data-theme="colorful"] .w-target b {
+	font-weight: 700;
+}
+
+:root[data-theme="colorful"] .w-title {
+	font-weight: 650;
+}
+
+:root[data-theme="colorful"] .brand h1 {
+	font-weight: 700;
+	letter-spacing: -0.025em;
+}
+
+:root[data-theme="colorful"] .empty h2 {
+	font-weight: 700;
+	letter-spacing: -0.03em;
+}
+
+:root[data-theme="colorful"] .outside b {
+	font-weight: 700;
+	font-size: 13px;
+}
+
+:root[data-theme="colorful"] .outside,
+:root[data-theme="colorful"] .suggest button,
+:root[data-theme="colorful"] .seg button,
+:root[data-theme="colorful"] .menu {
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+
+:root[data-theme="colorful"] .outside,
+:root[data-theme="colorful"] .suggest button,
+:root[data-theme="colorful"] .seg button {
+	background: var(--card);
+}
+
+:root[data-theme="colorful"] .presence-ring {
+	border-color: var(--ink-2);
+	border-width: 2px;
+}
+
+:root[data-theme="colorful"] .presence.mood-thinking .presence-ring {
+	border-color: var(--line);
+	border-top-color: var(--primary);
+}
+
+:root[data-theme="colorful"] .presence.mood-listening .presence-ring,
+:root[data-theme="colorful"] .presence.mood-speaking .presence-ring {
+	border-color: var(--primary);
+}
