@@ -217,7 +217,7 @@ export function Chat({
 								))}
 							</span>
 						) : null}
-						{reply ? <span className="w-reply">{reply}</span> : chat.isLoading ? <span className="w-reply thinking">…</span> : null}
+						{reply ? <span className="w-reply">{reply}</span> : chat.isLoading ? <span className="w-reply thinking" aria-label="Thinking"><i /></span> : null}
 						{chat.error ? <span className="w-reply error">{chat.error.message}</span> : null}
 					</button>
 				) : null}

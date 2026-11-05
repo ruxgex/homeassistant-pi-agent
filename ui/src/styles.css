@@ -1127,44 +1127,36 @@ main {
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 10px;
-	height: 64px;
-	padding: 8px 10px 8px 8px;
-	border-radius: 24px;
-	background:
-		radial-gradient(120% 160% at 0% 50%, rgba(217, 160, 102, 0.14), transparent 55%),
-		linear-gradient(180deg, rgba(48, 36, 29, 0.66), rgba(26, 19, 15, 0.7));
-	border: 1px solid rgba(255, 236, 214, 0.13);
-	backdrop-filter: blur(28px) saturate(150%);
-	-webkit-backdrop-filter: blur(28px) saturate(150%);
-	box-shadow:
-		inset 0 1px 0 rgba(255, 236, 214, 0.12),
-		inset 0 0 0 1px rgba(255, 236, 214, 0.03),
-		0 26px 50px -24px rgba(20, 8, 0, 0.85),
-		0 0 44px -18px rgba(217, 160, 102, 0.35);
+	gap: 8px;
+	height: 50px;
+	padding: 0 7px 0 6px;
+	border-radius: 16px;
+	/* Flat, thin frosted glass: no gradients, the sky reads straight through. */
+	background: rgba(255, 255, 255, 0.07);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	backdrop-filter: blur(16px) saturate(130%);
+	-webkit-backdrop-filter: blur(16px) saturate(130%);
+	box-shadow: 0 12px 32px -20px rgba(0, 0, 0, 0.5);
 	transition:
-		border-color 0.3s ease-out,
-		box-shadow 0.3s ease-out,
-		transform 0.25s ease-out;
+		background 0.2s ease-out,
+		border-color 0.2s ease-out;
 }
 
 .composer:hover {
-	border-color: rgba(255, 236, 214, 0.2);
+	background: rgba(255, 255, 255, 0.09);
+	border-color: rgba(255, 255, 255, 0.18);
 }
 
+/* Focus firms the glass a touch so typing stays legible over bright sky. */
 .composer:focus-within {
-	border-color: rgba(217, 160, 102, 0.5);
-	box-shadow:
-		inset 0 1px 0 rgba(255, 236, 214, 0.16),
-		0 26px 50px -24px rgba(20, 8, 0, 0.85),
-		0 0 0 4px rgba(217, 160, 102, 0.1),
-		0 0 56px -12px rgba(217, 160, 102, 0.5);
+	background: rgba(20, 20, 24, 0.32);
+	border-color: rgba(255, 255, 255, 0.24);
 }
 
 .composer-orb {
 	flex: none;
-	width: 46px;
-	height: 46px;
+	width: 36px;
+	height: 36px;
 	padding: 0;
 	border: 0;
 	background: transparent;
@@ -1172,9 +1164,9 @@ main {
 }
 
 .orb-mini {
-	width: 46px !important;
-	height: 46px !important;
-	transform: scale(1.45);
+	width: 36px !important;
+	height: 36px !important;
+	transform: scale(1.3);
 }
 
 .composer input {
@@ -1184,31 +1176,26 @@ main {
 	border: 0;
 	outline: 0;
 	background: transparent;
-	font-size: 16px;
-	letter-spacing: 0.005em;
+	font-size: 15px;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 .composer input::placeholder {
-	color: var(--ink-3);
-	font-family: var(--display);
-	font-style: italic;
+	color: rgba(255, 255, 255, 0.5);
 }
 
 .send {
 	flex: none;
-	width: 38px;
-	height: 38px;
+	width: 34px;
+	height: 34px;
 	border: 0;
-	border-radius: 14px;
-	background: linear-gradient(160deg, #f0bd86, #c98a50);
+	border-radius: 10px;
+	background: var(--amber);
 	color: #22160f;
-	font-size: 16px;
-	box-shadow:
-		inset 0 1px 0 rgba(255, 255, 255, 0.35),
-		0 8px 20px -8px rgba(217, 160, 102, 0.8);
+	font-size: 15px;
 	transition:
-		transform 0.2s ease-out,
-		filter 0.2s;
+		transform 0.15s ease-out,
+		filter 0.15s;
 	animation: pop 0.15s ease-out;
 }
 
@@ -1228,46 +1215,32 @@ main {
 	cursor: pointer;
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
+	gap: 8px;
 	max-height: 32vh;
 	overflow: auto;
-	padding: 16px 20px 18px 24px;
-	border-radius: 24px;
-	background:
-		radial-gradient(90% 120% at 100% 0%, rgba(217, 160, 102, 0.1), transparent 60%),
-		linear-gradient(180deg, rgba(44, 33, 27, 0.62), rgba(26, 19, 15, 0.66));
-	border: 1px solid rgba(255, 236, 214, 0.12);
-	backdrop-filter: blur(28px) saturate(150%);
-	-webkit-backdrop-filter: blur(28px) saturate(150%);
-	box-shadow:
-		inset 0 1px 0 rgba(255, 236, 214, 0.1),
-		0 26px 50px -26px rgba(20, 8, 0, 0.85);
+	padding: 14px 18px 16px;
+	border-radius: 16px;
+	/* Same flat frosted glass as the composer. */
+	background: rgba(255, 255, 255, 0.07);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	backdrop-filter: blur(16px) saturate(130%);
+	-webkit-backdrop-filter: blur(16px) saturate(130%);
+	box-shadow: 0 12px 32px -20px rgba(0, 0, 0, 0.5);
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 	transition:
 		opacity 1.2s,
-		transform 0.25s ease-out,
-		border-color 0.25s;
-	animation: content-in 0.5s ease-out;
-}
-
-.whisper::before {
-	content: "";
-	position: absolute;
-	left: 10px;
-	top: 18px;
-	bottom: 18px;
-	width: 3px;
-	border-radius: 3px;
-	background: linear-gradient(180deg, var(--amber), rgba(217, 160, 102, 0));
-	opacity: 0.8;
+		background 0.2s ease-out,
+		border-color 0.2s ease-out;
+	animation: content-in 0.4s ease-out;
 }
 
 .whisper:hover {
-	border-color: rgba(255, 236, 214, 0.2);
-	transform: translateY(-2px);
+	background: rgba(255, 255, 255, 0.09);
+	border-color: rgba(255, 255, 255, 0.18);
 }
 
 .whisper:focus-visible {
-	outline: 1.5px solid rgba(217, 160, 102, 0.85);
+	outline: 1.5px solid rgba(255, 255, 255, 0.5);
 	outline-offset: 2px;
 }
 
@@ -1280,25 +1253,57 @@ main {
 }
 
 .w-user {
-	font-size: 12.5px;
-	font-weight: 560;
-	letter-spacing: 0.02em;
-	color: var(--amber);
-	opacity: 0.9;
+	font-size: 13px;
+	font-weight: 500;
+	color: rgba(255, 255, 255, 0.55);
 }
 
 .w-reply {
-	font-family: var(--display);
-	font-size: 17px;
-	line-height: 1.5;
-	letter-spacing: -0.005em;
+	font-size: 15px;
+	line-height: 1.55;
 	white-space: pre-wrap;
 	text-wrap: pretty;
 }
 
+/* Thinking: three dots pulsing in turn instead of a blinking ellipsis. */
 .w-reply.thinking {
-	letter-spacing: 0.08em;
-	animation: blink 1.2s infinite;
+	display: flex;
+	gap: 5px;
+	height: 23px;
+	align-items: center;
+	font-size: 0;
+}
+
+.w-reply.thinking::before,
+.w-reply.thinking::after,
+.w-reply.thinking i {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.7);
+	animation: dot 1.2s ease-in-out infinite;
+}
+
+.w-reply.thinking i {
+	animation-delay: 0.15s;
+}
+
+.w-reply.thinking::after {
+	animation-delay: 0.3s;
+}
+
+@keyframes dot {
+	0%,
+	80%,
+	100% {
+		opacity: 0.25;
+		transform: translateY(0);
+	}
+	40% {
+		opacity: 1;
+		transform: translateY(-2px);
+	}
 }
 
 .w-reply.error {
@@ -1315,12 +1320,12 @@ main {
 .chip {
 	position: relative;
 	overflow: hidden;
-	font-size: 11.5px;
+	font-size: 12px;
 	padding: 3px 9px;
-	border-radius: 7px;
-	border: 1px solid var(--line);
-	color: var(--ink-2);
-	background: rgba(255, 236, 214, 0.05);
+	border-radius: 8px;
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	color: rgba(255, 255, 255, 0.7);
+	background: rgba(255, 255, 255, 0.06);
 }
 
 .chip.done::before {
@@ -1336,7 +1341,7 @@ main {
 	content: "";
 	position: absolute;
 	inset: 0;
-	background: linear-gradient(90deg, transparent, rgba(217, 160, 102, 0.16), transparent);
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
 	animation: shimmer 1.3s infinite;
 }
 
@@ -1354,12 +1359,14 @@ main {
 	align-items: center;
 	justify-content: space-between;
 	gap: 14px;
-	padding: 12px 12px 12px 18px;
+	padding: 8px 8px 8px 16px;
 	border-radius: 16px;
-	background: rgba(40, 27, 14, 0.7);
-	border: 1px solid rgba(240, 184, 102, 0.38);
-	backdrop-filter: blur(24px);
-	-webkit-backdrop-filter: blur(24px);
+	background: rgba(255, 255, 255, 0.07);
+	border: 1px solid rgba(240, 184, 102, 0.3);
+	backdrop-filter: blur(16px) saturate(130%);
+	-webkit-backdrop-filter: blur(16px) saturate(130%);
+	box-shadow: 0 12px 32px -20px rgba(0, 0, 0, 0.5);
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 	animation: content-in 0.4s ease-out;
 }
 
@@ -1381,8 +1388,8 @@ main {
 }
 
 .confirm-actions button {
-	border: 1px solid var(--line);
-	background: rgba(255, 236, 214, 0.07);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	background: rgba(255, 255, 255, 0.07);
 	border-radius: 10px;
 	padding: 8px 16px;
 	font-size: 13px;
@@ -1399,7 +1406,7 @@ main {
 	position: fixed;
 	inset: 0;
 	z-index: 15;
-	background: rgba(14, 9, 7, 0.6);
+	background: rgba(12, 12, 16, 0.55);
 	backdrop-filter: blur(10px);
 	-webkit-backdrop-filter: blur(10px);
 	animation: content-in 0.3s ease-out;
@@ -1427,7 +1434,8 @@ main {
 	max-width: 80%;
 	padding: 10px 14px;
 	border-radius: 14px 14px 4px 14px;
-	background: rgba(217, 160, 102, 0.14);
+	background: rgba(255, 255, 255, 0.08);
+	border: 1px solid rgba(255, 255, 255, 0.1);
 	color: var(--ink);
 }
 

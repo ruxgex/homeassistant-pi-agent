@@ -91,7 +91,13 @@ function Home() {
 	const newConversation = () => {
 		setRestored(undefined);
 		setThreadId(newId());
-		void api.reset();
+		setExpanded(false);
+		// A fresh start: forget the Claude session and wipe the screen it built (widgets + title).
+		api
+			.reset()
+			.then(() => api.removeWidget().catch(() => undefined)) // 404 when web.dashboard is off
+			.then(() => toast("New conversation"))
+			.catch((err) => toast((err as Error).message));
 	};
 	const saveSession = () => {
 		const name = window.prompt("Name this session", dashboard?.title || new Date().toLocaleString());

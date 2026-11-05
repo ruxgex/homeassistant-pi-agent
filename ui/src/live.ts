@@ -176,7 +176,14 @@ export function useEntity(entityId: string | undefined): EntityState | undefined
 
 /** For the component gallery: show a fake state without a server. */
 export function setDemoSnapshot(snapshot: LiveSnapshot): void {
+	// Real deltas must not land on the demo state, and the demo must not outlive the gallery.
+	disconnectLive();
 	set({ snapshot, connected: true });
+}
+
+/** Leaving the gallery: drop the demo state; the next connectLive() brings a fresh real snapshot. */
+export function endDemo(): void {
+	set({ snapshot: undefined, connected: false });
 }
 
 export function getLiveEntity(id: string): EntityState | undefined {

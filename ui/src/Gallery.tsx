@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { skyFromWeather, useEnvironment, useSkyClock } from "./ambient";
 import { HTML_MODE, LIBRARY, type Mood, Orb, Skybox } from "./components";
 import { type Season, SEASONS } from "./gl/sky";
-import { type EntityState, getLiveEntity as liveEntity, type LiveSnapshot, setDemoEntity, setDemoSnapshot, useLive, type Widget } from "./live";
+import { type EntityState, getLiveEntity as liveEntity, type LiveSnapshot, endDemo, setDemoEntity, setDemoSnapshot, useLive, type Widget } from "./live";
 import { Dashboard } from "./widgets/Dashboard";
 
 const iso = () => new Date().toISOString();
@@ -140,6 +140,7 @@ export function Gallery() {
 		return () => {
 			clearInterval(timer);
 			window.removeEventListener("casa:demo-service", onService);
+			endDemo();
 		};
 	}, []);
 
