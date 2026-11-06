@@ -5,264 +5,311 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Casa control panel</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4 3 15h4v13h7v-8h4v8h7V15h4z' fill='%233b82f6'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4 3 15h4v13h7v-8h4v8h7V15h4z' fill='%2318181b'/%3E%3C/svg%3E">
 <style>
 :root {
-	--bg: #f4f5f7; --panel: #ffffff; --panel-2: #f8f9fb; --text: #1b1f24; --muted: #667085; --border: #e3e6ea;
-	--accent: #2563eb; --accent-text: #fff; --ok: #16a34a; --warn: #d97706; --err: #dc2626; --listen: #2563eb; --speak: #059669;
-	--bubble-user: #2563eb; --bubble-user-text: #fff; --bubble-bot: #eef1f5; --code: #f1f3f6;
-	--shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
-	--radius: 12px;
+	--bg: #fff; --surface: #fff; --sunken: #f4f4f5; --hover: #f4f4f5;
+	--text: #09090b; --muted: #71717a; --line: #e4e4e7; --line-strong: #e4e4e7; --ring: #a1a1aa;
+	--accent: #18181b; --on-accent: #fafafa; --ok: #16a34a; --err: #dc2626;
+	--shadow: 0 1px 2px rgba(0, 0, 0, .05);
+	--sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	--header: 57px;
 }
 @media (prefers-color-scheme: dark) {
 	:root {
-		--bg: #0f1216; --panel: #171b21; --panel-2: #1c2128; --text: #e6e9ee; --muted: #8b95a5; --border: #2a313b;
-		--accent: #3b82f6; --bubble-bot: #222832; --code: #11151a; --shadow: none;
-		--ok: #22c55e; --warn: #f59e0b; --err: #f87171; --listen: #60a5fa; --speak: #34d399;
+		--bg: #09090b; --surface: #09090b; --sunken: #18181b; --hover: #27272a;
+		--text: #fafafa; --muted: #a1a1aa; --line: #27272a; --line-strong: #27272a; --ring: #71717a;
+		--accent: #fafafa; --on-accent: #18181b; --ok: #22c55e; --err: #f87171;
+		--shadow: none;
 	}
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
 button {
-	border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 7px 12px; cursor: pointer;
-	display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+	height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); box-shadow: var(--shadow); cursor: pointer;
+	display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; font-size: 13px; font-weight: 500;
+	transition: background-color .15s, color .15s, opacity .15s;
 }
-button:hover:not(:disabled) { border-color: var(--accent); }
-button:disabled { opacity: .45; cursor: not-allowed; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-button.danger { color: var(--err); }
-button.danger:hover:not(:disabled) { border-color: var(--err); }
-button.small { padding: 3px 8px; font-size: 12px; }
-button.on { background: var(--warn); border-color: var(--warn); color: #fff; }
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover:not(:disabled) { background: var(--accent); opacity: .9; }
+button.small { height: 28px; padding: 0 10px; font-size: 12px; }
+button.on { background: var(--hover); }
+.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.i.solid { fill: currentColor; stroke: none; }
+
 input[type=text], input[type=password], select, textarea {
-	background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; outline: none; min-width: 0;
+	height: 32px; min-width: 0; padding: 0 10px; background: transparent; border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow); outline: none; font-size: 13px;
+	transition: box-shadow .15s, border-color .15s;
 }
-input:focus, textarea:focus, select:focus { border-color: var(--accent); }
-textarea { resize: vertical; width: 100%; }
+select option { background: var(--bg); }
+input:focus, textarea:focus, select:focus { border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 30%, transparent); }
+::placeholder { color: var(--muted); }
+textarea { display: block; width: 100%; height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; }
+input[type=checkbox] { accent-color: var(--accent); margin: 0; }
 pre, code { font-family: var(--mono); font-size: 12px; }
-pre { background: var(--code); border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow: auto; margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; }
+pre { background: var(--sunken); border-radius: 6px; padding: 10px 12px; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-word; }
+audio { display: block; width: 100%; height: 36px; margin-top: 12px; }
+
 .muted { color: var(--muted); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .grow { flex: 1; }
 .hidden { display: none !important; }
-
-header {
-	position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--border);
-	display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex-wrap: wrap;
-}
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 16px; }
-.brand svg { width: 22px; height: 22px; fill: var(--accent); }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); display: inline-block; flex: none; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--err); display: inline-block; flex: none; }
 .dot.ok { background: var(--ok); }
-.pill { border-radius: 999px; padding: 3px 12px; font-weight: 600; font-size: 13px; background: var(--panel-2); border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 6px; }
-.pill[data-state=listening] { background: var(--listen); color: #fff; border-color: transparent; animation: pulse 1.2s ease-in-out infinite; }
-.pill[data-state=thinking] { background: var(--warn); color: #fff; border-color: transparent; }
-.pill[data-state=speaking] { background: var(--speak); color: #fff; border-color: transparent; }
-@keyframes pulse { 50% { opacity: .7; } }
-.header-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 
-nav { display: flex; gap: 2px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--border); overflow-x: auto; }
-nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 10px 12px; color: var(--muted); }
-nav button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-.badge { background: var(--err); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; min-width: 18px; text-align: center; }
+/* Header */
+header {
+	position: sticky; top: 0; z-index: 10; min-height: var(--header); padding: 0 max(24px, calc((100vw - 1360px) / 2 + 24px)); background: var(--bg); border-bottom: 1px solid var(--line);
+	display: flex; align-items: center; gap: 20px;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -.01em; }
+.brand svg { width: 16px; height: 16px; fill: currentColor; }
+nav { display: inline-flex; gap: 2px; padding: 3px; height: 36px; border-radius: 8px; background: var(--hover); }
+nav button { height: 30px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; box-shadow: none; color: var(--muted); }
+nav button:hover:not(:disabled) { background: transparent; color: var(--text); }
+nav button.active, nav button.active:hover:not(:disabled) { background: var(--bg); color: var(--text); box-shadow: var(--shadow); }
+.badge { background: var(--err); color: var(--bg); border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 5px; min-width: 16px; text-align: center; }
+.header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.conn { color: var(--err); font-size: 12px; margin-right: 6px; }
+.conn.ok { display: none; }
+.state { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); margin-right: 8px; min-width: 76px; }
+.state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ring); }
+.state[data-state=listening], .state[data-state=thinking], .state[data-state=speaking] { color: var(--text); }
+.state[data-state=listening]::before, .state[data-state=thinking]::before { background: var(--text); animation: pulse 1.2s ease-in-out infinite; }
+.state[data-state=speaking]::before { background: var(--text); }
+@keyframes pulse { 50% { opacity: .35; } }
 
-main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+/* Page */
+main { padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto; }
 .tab { display: none; }
 .tab.active { display: block; }
-.grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
-.cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; }
-@media (max-width: 900px) {
-	.grid { grid-template-columns: 1fr; }
-	.live { height: calc(100dvh - 190px); min-height: 420px; }
-	header { padding: 8px 12px; gap: 8px; }
-	main { padding: 12px; }
-	#model { display: none; }
-}
-.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px; }
-.card > h2 { margin: 0 0 10px; font-size: 14px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
-.card > h2 .right { margin-left: auto; font-weight: 400; }
-.stack { display: grid; gap: 16px; }
-.field { display: grid; gap: 6px; margin-bottom: 10px; }
-.field label { font-size: 12px; color: var(--muted); }
-.result { margin-top: 8px; font-size: 13px; min-height: 1.4em; }
-.result.err { color: var(--err); }
-.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
-
-/* Live timeline */
-.live { display: flex; flex-direction: column; height: calc(100vh - 140px); min-height: 480px; padding: 0; overflow: hidden; }
-#timeline { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-.empty { margin: auto; text-align: center; color: var(--muted); max-width: 360px; }
-.msg { max-width: 82%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; }
-.msg.user { align-self: flex-end; background: var(--bubble-user); color: var(--bubble-user-text); border-bottom-right-radius: 4px; }
-.msg.bot { align-self: flex-start; background: var(--bubble-bot); border-bottom-left-radius: 4px; }
-.msg.bot.streaming::after { content: "▍"; animation: pulse 1s infinite; }
-.msg.bot.error { border: 1px solid var(--err); }
-.msg .meta { display: block; font-size: 11px; opacity: .7; margin-top: 3px; }
-.event { align-self: center; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; max-width: 95%; text-align: center; }
-.event.err { color: var(--err); }
-.event.wake { color: var(--listen); font-weight: 600; }
-.tool { align-self: flex-start; font-size: 12px; border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: 5px 9px; max-width: 90%; }
-.tool summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: center; }
-.tool summary::-webkit-details-marker { display: none; }
-.tool code { word-break: break-all; }
-.tool.err { border-color: var(--err); }
-.tool .status { font-weight: 700; }
-.spinner { width: 11px; height: 11px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; flex: none; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.confirm { align-self: stretch; border: 2px solid var(--warn); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
-.confirm.done { border-color: var(--border); opacity: .8; }
-.confirm .title { font-weight: 650; margin-bottom: 4px; }
-.time { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-
-.composer { border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 8px; background: var(--panel); }
-.composer textarea { min-height: 42px; max-height: 160px; resize: none; }
-.composer .row { flex-wrap: nowrap; }
-.check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
-
-/* Voice card */
-.ptt { width: 100%; justify-content: center; padding: 14px; font-size: 15px; font-weight: 650; border-radius: 10px; }
-.meter { position: relative; height: 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
-.meter > .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ok); transition: width .1s linear; }
-.meter > .peak { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: .5; left: 0; }
-.meter > .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--err); }
-.meter.hot > .fill { background: var(--warn); }
-.score { display: grid; grid-template-columns: 110px 1fr 46px; gap: 8px; align-items: center; font-size: 12px; margin-top: 6px; }
-.score .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.score .val { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.surface { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+.sec { padding: 16px; }
+.sec + .sec { border-top: 1px solid var(--line); }
+h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: baseline; gap: 8px; }
+h2 .right { margin-left: auto; font-weight: 400; font-size: 12px; letter-spacing: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+.result { margin-top: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.result:empty, .hint:empty { display: none; }
+.result.err, .hint.err { color: var(--err); }
+.hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; font-size: 13px; margin: 0; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; overflow-wrap: anywhere; }
-audio { width: 100%; height: 36px; margin-top: 8px; }
-.rec { color: var(--err); }
-.rec.recording { background: var(--err); color: #fff; border-color: var(--err); animation: pulse 1s infinite; }
+.kv dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.mcp { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; }
+
+/* Live */
+.grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+.live { display: flex; flex-direction: column; height: calc(100dvh - var(--header) - 44px); min-height: 460px; overflow: hidden; }
+.side { max-height: calc(100dvh - var(--header) - 44px); overflow-y: auto; }
+#timeline { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+.empty { margin: auto; color: var(--muted); }
+.empty p { margin: 0; }
+.msg { max-width: min(72ch, 88%); white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user { align-self: flex-end; padding: 8px 12px; background: var(--hover); border-radius: 8px; margin-top: 8px; }
+.msg.bot { align-self: flex-start; }
+.msg.bot.streaming::after { content: "▍"; color: var(--muted); animation: pulse 1s infinite; }
+.msg.bot.error { color: var(--err); }
+.msg .meta { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.event { align-self: flex-start; font-size: 12px; color: var(--muted); display: flex; gap: 10px; max-width: 100%; }
+.event.err { color: var(--err); }
+.time { font-size: 11px; font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.tool { align-self: flex-start; font-size: 12px; max-width: 100%; }
+.tool summary { cursor: pointer; display: flex; gap: 7px; align-items: baseline; color: var(--muted); list-style: none; }
+.tool summary::-webkit-details-marker { display: none; }
+.tool summary:hover { color: var(--text); }
+.tool b { font-weight: 500; color: var(--text); white-space: nowrap; }
+.tool code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tool pre { margin-top: 6px; max-height: 280px; }
+.tool.err b { color: var(--err); }
+.tool .status { font-weight: 600; flex: none; width: 12px; text-align: center; }
+.spinner { width: 10px; height: 10px; border: 1.5px solid var(--line-strong); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; flex: none; align-self: center; margin: 0 1px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.approval { align-self: stretch; border: 1px solid var(--ring); border-radius: 8px; padding: 12px 14px; margin: 4px 0; }
+.approval.done { border-color: var(--line); }
+.approval .title { font-weight: 600; margin-bottom: 4px; }
+.approval code { overflow-wrap: anywhere; }
+.composer { border-top: 1px solid var(--line); padding: 12px; }
+.inputbox { display: flex; align-items: flex-end; gap: 6px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
+.inputbox:focus-within { border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 30%, transparent); }
+.inputbox textarea, .inputbox textarea:focus { flex: 1; width: auto; min-height: 32px; max-height: 160px; resize: none; border: 0; box-shadow: none; background: none; padding: 6px 8px; outline: none; }
+.foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 0 4px; min-height: 18px; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.rec.recording, .rec.recording:hover:not(:disabled) { background: var(--err); color: var(--bg); border-color: var(--err); animation: pulse 1s infinite; }
+
+/* Voice */
+.ptt { width: 100%; height: 36px; }
+.meter { position: relative; height: 6px; border-radius: 3px; background: var(--hover); }
+.meter > .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: var(--muted); transition: width .1s linear; }
+.meter.hot > .fill { background: var(--text); }
+.meter > .peak { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); left: 0; }
+.meter > .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text); }
+.score { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 34px; gap: 10px; align-items: center; font-size: 12px; min-height: 24px; }
+.score .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score .val { text-align: right; font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* Test */
+.cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); max-width: 1040px; }
+.cards textarea { margin-bottom: 10px; }
 
 /* Tools */
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { color: var(--muted); font-weight: 500; font-size: 12px; }
-tr.tool-row { cursor: pointer; }
-tr.tool-row:hover td { background: var(--panel-2); }
-.tag { font-size: 11px; border-radius: 5px; padding: 1px 6px; font-weight: 600; white-space: nowrap; }
-.tag.allow { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-.tag.confirm { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
-.tag.deny { background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.stack { display: grid; gap: 16px; }
+.server { overflow: hidden; }
+.server h2 { align-items: center; margin: 0; padding: 12px 16px; }
+.item { border-top: 1px solid var(--line); }
+.item > summary { display: grid; grid-template-columns: 72px minmax(0, 300px) minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px 16px; cursor: pointer; list-style: none; font-size: 13px; transition: background-color .15s; }
+.item > summary::-webkit-details-marker { display: none; }
+.item > summary:hover { background: var(--sunken); }
+.item > summary code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item > summary .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.item[open] > summary .desc { visibility: hidden; }
+.detail { padding: 4px 16px 16px; display: grid; gap: 10px; }
+.detail .full { margin: 0; max-width: 80ch; color: var(--muted); font-size: 13px; white-space: pre-line; }
+.detail label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 6px; }
+.detail textarea { font-family: var(--mono); font-size: 12px; }
+.detail summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+.detail details pre { margin-top: 6px; }
+.tag { justify-self: start; padding: 1px 7px; border: 1px solid transparent; border-radius: 5px; background: var(--hover); font-size: 11px; font-weight: 500; white-space: nowrap; color: var(--muted); }
+.tag.confirm { background: transparent; border-color: var(--line-strong); color: var(--text); }
+.tag.deny { background: transparent; border-color: var(--line-strong); color: var(--err); }
 
 /* Logs */
-#logs { height: calc(100vh - 230px); min-height: 300px; overflow: auto; font-family: var(--mono); font-size: 12px; background: var(--code); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
-.log { white-space: pre-wrap; word-break: break-word; padding: 1px 0; }
-.log .lv { display: inline-block; width: 46px; font-weight: 700; }
+#logs { height: calc(100dvh - var(--header) - 100px); min-height: 300px; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.6; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 10px 14px; }
+.log { white-space: pre-wrap; word-break: break-word; }
+.log .lv { display: inline-block; width: 46px; font-weight: 500; color: var(--muted); }
+.log .time { margin-right: 6px; }
 .log.debug { color: var(--muted); }
-.log.warn .lv { color: var(--warn); }
-.log.error { color: var(--err); }
-.log .sc { color: var(--accent); }
+.log.warn .lv { color: var(--text); font-weight: 600; }
+.log.error, .log.error .lv { color: var(--err); }
+.log .sc { color: var(--muted); }
+.field-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.field-inline select { color: var(--text); }
 
-#toasts { position: fixed; bottom: 16px; right: 16px; display: grid; gap: 8px; z-index: 50; max-width: min(420px, calc(100vw - 32px)); }
-.toast { background: var(--text); color: var(--bg); border-radius: 10px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.2); font-size: 13px; }
-.toast.err { background: var(--err); color: #fff; }
+/* System */
+.system { display: grid; gap: 16px; grid-template-columns: 360px minmax(0, 1fr); align-items: start; }
+#configPre { background: none; padding: 0; max-height: calc(100dvh - var(--header) - 120px); }
 
-#login { position: fixed; inset: 0; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(4px); }
-#login .card { width: min(360px, calc(100vw - 32px)); }
+#toasts { position: fixed; bottom: 16px; right: 16px; display: grid; gap: 8px; z-index: 30; max-width: min(420px, calc(100vw - 32px)); }
+.toast { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, .1); padding: 10px 14px; font-size: 13px; }
+.toast.err { color: var(--err); }
+
+#login { position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; z-index: 40; padding: 16px; }
+#login form { width: min(360px, 100%); padding: 24px; border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+#login h2 { font-size: 16px; margin-bottom: 4px; }
+#login p { margin: 0 0 16px; font-size: 13px; }
+
+@media (max-width: 960px) {
+	header { flex-wrap: wrap; padding: 0 16px; gap: 0 12px; }
+	.brand, .header-actions { height: 48px; }
+	nav { order: 3; flex: 1 0 100%; margin-bottom: 8px; overflow: auto hidden; scrollbar-width: none; }
+	nav button { flex: 1 0 auto; }
+	main { padding: 12px 12px 16px; }
+	.grid, .system { grid-template-columns: minmax(0, 1fr); }
+	.live { height: calc(100dvh - 130px); min-height: 400px; }
+	.side { max-height: none; }
+	.item > summary { grid-template-columns: 72px minmax(0, 1fr); }
+	.item > summary .desc { display: none; }
+	#logs { height: calc(100dvh - 240px); }
+}
+@media (prefers-reduced-motion: reduce) {
+	*, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+	<symbol id="i-mic" viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/></symbol>
+	<symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></symbol>
+</svg>
 <header>
 	<div class="brand">
 		<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4 3 15h4v13h7v-8h4v8h7V15h4z"/></svg>
 		<span id="name">Casa</span>
 	</div>
-	<span class="dot" id="conn" title=""></span>
-	<span class="pill" id="state" data-state="idle">—</span>
-	<span class="muted" id="model" style="font-size:12px"></span>
+	<nav aria-label="Sections">
+		<button data-tab="live" class="active" aria-current="page" data-i18n="tabLive">Live</button>
+		<button data-tab="test" data-i18n="tabTest">Test</button>
+		<button data-tab="tools" data-i18n="tabTools">Tools</button>
+		<button data-tab="logs"><span data-i18n="tabLogs">Logs</span> <span class="badge hidden" id="logBadge">0</span></button>
+		<button data-tab="settings" data-i18n="tabSettings">System</button>
+	</nav>
 	<div class="header-actions">
-		<button id="muteBtn" data-i18n-title="muteTitle"><span id="muteLabel" data-i18n="mute">Mute wake word</span></button>
-		<button id="stopBtn" class="danger" data-i18n-title="stopTitle">■ <span data-i18n="stop">Stop</span></button>
+		<span class="conn ok" id="conn" role="status"></span>
+		<span class="state" id="state" data-state="idle" role="status">—</span>
+		<button id="muteBtn" data-i18n-title="muteTitle"><span id="muteLabel" data-i18n="mute">Mute</span></button>
+		<button id="stopBtn" data-i18n-title="stopTitle"><svg class="i solid" aria-hidden="true"><use href="#i-stop"/></svg><span data-i18n="stop">Stop</span></button>
 	</div>
 </header>
-<nav>
-	<button data-tab="live" class="active" data-i18n="tabLive">Live</button>
-	<button data-tab="test" data-i18n="tabTest">Test</button>
-	<button data-tab="tools" data-i18n="tabTools">Tools</button>
-	<button data-tab="logs"><span data-i18n="tabLogs">Logs</span> <span class="badge hidden" id="logBadge">0</span></button>
-	<button data-tab="settings" data-i18n="tabSettings">Settings</button>
-</nav>
 
 <main>
 	<!-- LIVE -->
 	<section class="tab active" id="tab-live">
 		<div class="grid">
-			<div class="card live">
-				<div id="timeline">
-					<div class="empty" id="emptyTimeline">
-						<p style="font-size:28px;margin:0">🏠</p>
-						<p data-i18n="emptyTimeline">Nothing yet. Say the wake word, press “Talk now” or type a request below.</p>
-					</div>
+			<div class="surface live">
+				<div id="timeline" aria-live="polite">
+					<div class="empty" id="emptyTimeline"><p data-i18n="emptyTimeline">No activity yet</p></div>
 				</div>
 				<form class="composer" id="chatForm">
-					<div class="row">
-						<textarea id="chatInput" rows="1" data-i18n-placeholder="chatPlaceholder" placeholder="Type a request, e.g. turn off the kitchen lights"></textarea>
-						<button type="button" class="rec" id="chatRec" data-i18n-title="recTitle">●</button>
+					<div class="inputbox">
+						<textarea id="chatInput" rows="1" data-i18n-placeholder="chatPlaceholder" placeholder="Type a request"></textarea>
+						<button type="button" class="rec" id="chatRec" data-i18n-title="recTitle"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
 						<button type="submit" class="primary" id="chatSend" data-i18n="send">Send</button>
 					</div>
-					<div class="row">
-						<label class="check"><input type="checkbox" id="speakReply" checked> <span data-i18n="speakReply">Speak the reply on the device</span></label>
+					<div class="foot">
+						<label class="check"><input type="checkbox" id="speakReply" checked> <span data-i18n="speakReply">Speak reply on device</span></label>
 						<span class="grow"></span>
-						<span class="hint" id="recHint" style="margin:0"></span>
+						<span class="muted" id="recHint" style="font-size:12px"></span>
 					</div>
 				</form>
 			</div>
 
-			<div class="stack">
-				<div class="card">
+			<aside class="surface side">
+				<div class="sec">
 					<h2><span data-i18n="voice">Voice</span><span class="right muted" id="wakeInfo"></span></h2>
-					<button class="ptt primary" id="pttBtn">🎙 <span data-i18n="talkNow">Talk now</span></button>
-					<div class="hint" id="pttHint" data-i18n="pttHint">Starts listening on the device microphone, as if the wake word had been heard.</div>
-					<div class="field" style="margin-top:14px">
-						<label><span data-i18n="micLevel">Microphone level</span> <span id="levelVal" class="muted"></span></label>
-						<div class="meter" id="levelMeter"><div class="fill"></div><div class="mark" id="levelMark" title=""></div></div>
-					</div>
-					<div class="field" style="margin-bottom:0">
-						<label data-i18n="wakeScores">Wake word scores</label>
-						<div id="scores"><span class="muted" style="font-size:12px" data-i18n="noWake">No wake word engine running.</span></div>
-					</div>
+					<button class="ptt primary" id="pttBtn"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg><span data-i18n="talkNow">Talk now</span></button>
+					<div class="hint" id="pttHint"></div>
+					<div class="label"><span data-i18n="micLevel">Microphone</span><span id="levelVal"></span></div>
+					<div class="meter" id="levelMeter"><div class="fill"></div><div class="mark" id="levelMark" title=""></div></div>
+					<div class="label"><span data-i18n="wakeScores">Wake word</span></div>
+					<div id="scores"><span class="muted" style="font-size:12px" data-i18n="noWake">No wake word engine</span></div>
 				</div>
 
-				<div class="card">
+				<div class="sec">
 					<h2 data-i18n="lastUtterance">Last recording</h2>
-					<div class="muted" id="uttInfo" style="font-size:12px" data-i18n="noUtterance">Nothing recorded yet.</div>
+					<div class="muted" id="uttInfo" style="font-size:12px" data-i18n="noUtterance">None yet</div>
 					<audio id="uttAudio" controls preload="none" class="hidden"></audio>
-					<div class="row" style="margin-top:8px">
-						<button class="small" id="uttRetranscribe" disabled data-i18n="retranscribe">Transcribe again</button>
-						<span class="result" id="uttResult" style="margin:0"></span>
-					</div>
+					<button class="small hidden" id="uttRetranscribe" style="margin-top:10px" data-i18n="retranscribe">Transcribe again</button>
+					<div class="result" id="uttResult"></div>
 				</div>
 
-				<div class="card">
-					<h2 data-i18n="agent">Agent</h2>
+				<div class="sec">
+					<h2><span data-i18n="agent">Agent</span><span class="right muted" id="agentModel"></span></h2>
 					<dl class="kv" id="agentKv"></dl>
-					<div class="row" style="margin-top:10px">
-						<input type="text" id="modelInput" list="modelList" class="grow" placeholder="haiku, sonnet, opus…">
+					<div class="row" style="margin-top:12px;flex-wrap:nowrap">
+						<input type="text" id="modelInput" list="modelList" class="grow" data-i18n-aria="model" aria-label="Model">
 						<datalist id="modelList"></datalist>
 						<button id="modelBtn" data-i18n="switch">Switch</button>
 					</div>
-					<div class="row" style="margin-top:8px">
-						<button id="resetBtn" data-i18n="resetConv">New conversation</button>
-					</div>
+					<button id="resetBtn" style="margin-top:8px;width:100%" data-i18n="resetConv">New conversation</button>
 				</div>
-			</div>
+			</aside>
 		</div>
 	</section>
 
 	<!-- TEST -->
 	<section class="tab" id="tab-test">
 		<div class="cards">
-			<div class="card">
-				<h2>🔊 <span data-i18n="ttsTitle">Text-to-speech</span><span class="right muted" id="ttsProvider"></span></h2>
-				<div class="field">
-					<textarea id="ttsText" rows="3"></textarea>
-				</div>
+			<div class="surface sec">
+				<h2><span data-i18n="ttsTitle">Text-to-speech</span><span class="right muted" id="ttsProvider"></span></h2>
+				<textarea id="ttsText" rows="3" data-i18n-aria="ttsTitle" aria-label="Text-to-speech"></textarea>
 				<div class="row">
 					<button class="primary" id="ttsDevice" data-i18n="playDevice">Play on device</button>
 					<button id="ttsBrowser" data-i18n="playBrowser">Play here</button>
@@ -271,102 +318,92 @@ tr.tool-row:hover td { background: var(--panel-2); }
 				<audio id="ttsAudio" controls class="hidden"></audio>
 			</div>
 
-			<div class="card">
-				<h2>📝 <span data-i18n="sttTitle">Speech-to-text</span><span class="right muted" id="sttProvider"></span></h2>
+			<div class="surface sec">
+				<h2><span data-i18n="sttTitle">Speech-to-text</span><span class="right muted" id="sttProvider"></span></h2>
 				<div class="row">
-					<button class="rec" id="sttRec">● <span data-i18n="record">Record</span></button>
-					<label class="row" style="gap:6px;cursor:pointer">
-						<button type="button" id="sttFileBtn" data-i18n="uploadFile">Upload audio file</button>
-						<input type="file" id="sttFile" accept="audio/*" class="hidden">
-					</label>
+					<button class="rec" id="sttRec"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg><span data-i18n="record">Record</span></button>
+					<button type="button" id="sttFileBtn" data-i18n="uploadFile">Upload audio</button>
+					<input type="file" id="sttFile" accept="audio/*" class="hidden">
 				</div>
-				<div class="hint" id="sttHint" data-i18n="sttHint">Record from this browser or upload a file; it is transcribed by the configured STT without running the agent.</div>
+				<div class="hint" id="sttHint"></div>
 				<div class="result" id="sttResult"></div>
 				<audio id="sttAudio" controls class="hidden"></audio>
-				<div class="row" style="margin-top:8px">
-					<button class="small hidden" id="sttAsk" data-i18n="sendToAgent">Send to the agent</button>
-				</div>
+				<button class="small hidden" id="sttAsk" style="margin-top:10px" data-i18n="sendToAgent">Send to agent</button>
 			</div>
 
-			<div class="card">
-				<h2>🔔 <span data-i18n="outputTitle">Audio output</span></h2>
-				<p class="muted" style="margin-top:0" data-i18n="outputHint">Plays a short chime on the device speaker to check the output device.</p>
+			<div class="surface sec">
+				<h2 data-i18n="outputTitle">Device speaker</h2>
 				<div class="row">
-					<button data-chime="wake" data-i18n="chimeWake">Wake chime</button>
-					<button data-chime="done" data-i18n="chimeDone">Done chime</button>
-					<button data-chime="error" data-i18n="chimeError">Error chime</button>
+					<button data-chime="wake" data-i18n="chimeWake">Wake</button>
+					<button data-chime="done" data-i18n="chimeDone">Done</button>
+					<button data-chime="error" data-i18n="chimeError">Error</button>
 				</div>
 				<div class="result" id="chimeResult"></div>
 			</div>
 
-			<div class="card">
-				<h2>👂 <span data-i18n="wakeTitle">Wake word</span><span class="right muted" id="wakeThreshold"></span></h2>
-				<p class="muted" style="margin-top:0" data-i18n="wakeHint">Say the wake word and watch the score. The red line is the threshold: raise it for fewer false triggers, lower it if it misses you.</p>
-				<div id="scores2"><span class="muted" style="font-size:12px" data-i18n="noWake">No wake word engine running.</span></div>
-				<div class="row" style="margin-top:10px">
-					<span class="muted" style="font-size:12px"><span data-i18n="detections">Detections</span>: <b id="wakeCount">0</b></span>
-					<span class="grow"></span>
-					<button class="small" id="wakeTestPtt" data-i18n="talkNow">Talk now</button>
-				</div>
+			<div class="surface sec">
+				<h2><span data-i18n="wakeTitle">Wake word</span><span class="right muted" id="wakeThreshold"></span></h2>
+				<div id="scores2"><span class="muted" style="font-size:12px" data-i18n="noWake">No wake word engine</span></div>
+				<div class="hint"><span data-i18n="detections">Detections</span>: <b id="wakeCount">0</b></div>
 			</div>
 		</div>
 	</section>
 
 	<!-- TOOLS -->
 	<section class="tab" id="tab-tools">
-		<div class="row" style="margin-bottom:12px">
-			<span class="muted" data-i18n="toolsHint">Tools the agent can use, per MCP server. Click a tool to run it manually.</span>
+		<div class="toolbar">
 			<span class="grow"></span>
-			<button id="reconnectBtn">↻ <span data-i18n="reconnect">Reconnect</span></button>
+			<button id="reconnectBtn" data-i18n="reconnect">Reconnect</button>
 		</div>
 		<div class="stack" id="servers"></div>
 	</section>
 
 	<!-- LOGS -->
 	<section class="tab" id="tab-logs">
-		<div class="row" style="margin-bottom:10px">
-			<input type="text" id="logFilter" class="grow" data-i18n-placeholder="filter" placeholder="Filter…">
-			<select id="logShow">
-				<option value="debug">debug+</option>
-				<option value="info" selected>info+</option>
-				<option value="warn">warn+</option>
-				<option value="error">error</option>
-			</select>
+		<div class="toolbar">
+			<input type="text" id="logFilter" class="grow" data-i18n-placeholder="filter" placeholder="Filter" aria-label="Filter">
+			<label class="field-inline"><span data-i18n="logShow">Show</span>
+				<select id="logShow">
+					<option value="debug">debug+</option>
+					<option value="info" selected>info+</option>
+					<option value="warn">warn+</option>
+					<option value="error">error</option>
+				</select>
+			</label>
+			<label class="field-inline"><span data-i18n="serverLevel">Server level</span>
+				<select id="serverLevel">
+					<option>debug</option><option>info</option><option>warn</option><option>error</option>
+				</select>
+			</label>
 			<label class="check"><input type="checkbox" id="logFollow" checked> <span data-i18n="follow">Follow</span></label>
-			<button class="small" id="logClear" data-i18n="clear">Clear</button>
+			<button id="logClear" data-i18n="clear">Clear</button>
 		</div>
 		<div id="logs"></div>
-		<div class="hint"><span data-i18n="serverLevel">Server log level</span>:
-			<select id="serverLevel" style="padding:2px 6px">
-				<option>debug</option><option>info</option><option>warn</option><option>error</option>
-			</select>
-			<span data-i18n="debugHint">(debug shows tool arguments and results)</span>
-		</div>
 	</section>
 
-	<!-- SETTINGS -->
+	<!-- SYSTEM -->
 	<section class="tab" id="tab-settings">
-		<div class="cards">
-			<div class="card">
+		<div class="system">
+			<div class="surface sec">
 				<h2 data-i18n="status">Status</h2>
 				<dl class="kv" id="statusKv"></dl>
 			</div>
-			<div class="card" style="grid-column: 1 / -1">
-				<h2><span data-i18n="config">Configuration</span> <span class="right muted" data-i18n="configHint">read-only, secrets hidden</span></h2>
-				<pre id="configPre" style="max-height:600px"></pre>
+			<div class="surface sec">
+				<h2 data-i18n="config">Configuration</h2>
+				<pre id="configPre"></pre>
 			</div>
 		</div>
 	</section>
 </main>
 
-<div id="toasts"></div>
+<div id="toasts" role="status"></div>
 
 <div id="login" class="hidden">
-	<form class="card" id="loginForm">
+	<form id="loginForm">
 		<h2 data-i18n="loginTitle">Password required</h2>
-		<p class="muted" style="margin-top:0" data-i18n="loginHint">Enter the panel password (web.token in config.yaml).</p>
-		<div class="row">
-			<input type="password" id="loginToken" class="grow" autocomplete="current-password">
+		<p class="muted"><code>web.token</code></p>
+		<div class="row" style="flex-wrap:nowrap">
+			<input type="password" id="loginToken" class="grow" autocomplete="current-password" data-i18n-aria="loginTitle" aria-label="Password">
 			<button class="primary" type="submit" data-i18n="login">Sign in</button>
 		</div>
 		<div class="result err" id="loginErr"></div>
@@ -378,78 +415,76 @@ tr.tool-row:hover td { background: var(--panel-2); }
 // ── i18n ────────────────────────────────────────────────────────────────────
 const STRINGS = {
 	en: {
-		mute: "Mute wake word", unmute: "Wake word muted", muteTitle: "Ignore the wake word (push-to-talk still works)",
+		mute: "Mute", unmute: "Muted", muteTitle: "Ignore the wake word (push-to-talk still works)",
 		stop: "Stop", stopTitle: "Stop speaking, listening and the current request",
-		tabLive: "Live", tabTest: "Test", tabTools: "Tools", tabLogs: "Logs", tabSettings: "Settings",
-		emptyTimeline: "Nothing yet. Say the wake word, press “Talk now” or type a request below.",
-		chatPlaceholder: "Type a request, e.g. turn off the kitchen lights", send: "Send",
-		recTitle: "Record from this browser's microphone", speakReply: "Speak the reply on the device",
-		voice: "Voice", talkNow: "Talk now", pttHint: "Starts listening on the device microphone, as if the wake word had been heard.",
-		pttOff: "The device microphone is off (voice not running or not configured).",
-		micLevel: "Microphone level", wakeScores: "Wake word scores", noWake: "No wake word engine running.",
-		lastUtterance: "Last recording", noUtterance: "Nothing recorded yet.", retranscribe: "Transcribe again",
+		tabLive: "Live", tabTest: "Test", tabTools: "Tools", tabLogs: "Logs", tabSettings: "System",
+		emptyTimeline: "No activity yet",
+		chatPlaceholder: "Type a request", send: "Send",
+		recTitle: "Record from this browser's microphone", speakReply: "Speak reply on device",
+		voice: "Voice", talkNow: "Talk now",
+		pttOff: "Device microphone is off",
+		micLevel: "Microphone", wakeScores: "Wake word", noWake: "No wake word engine",
+		lastUtterance: "Last recording", noUtterance: "None yet", retranscribe: "Transcribe again",
 		agent: "Agent", switch: "Switch", resetConv: "New conversation",
 		ttsTitle: "Text-to-speech", playDevice: "Play on device", playBrowser: "Play here", ttsSample: "Hello! This is a text-to-speech test.",
-		sttTitle: "Speech-to-text", record: "Record", stopRec: "Stop", uploadFile: "Upload audio file",
-		sttHint: "Record from this browser or upload a file; it is transcribed by the configured STT without running the agent.",
-		sendToAgent: "Send to the agent", outputTitle: "Audio output", outputHint: "Plays a short chime on the device speaker to check the output device.",
-		chimeWake: "Wake chime", chimeDone: "Done chime", chimeError: "Error chime",
-		wakeTitle: "Wake word", wakeHint: "Say the wake word and watch the score. The red line is the threshold: raise it for fewer false triggers, lower it if it misses you.",
-		detections: "Detections", toolsHint: "Tools the agent can use, per MCP server. Click a tool to run it manually.", reconnect: "Reconnect",
-		filter: "Filter…", follow: "Follow", clear: "Clear", serverLevel: "Server log level", debugHint: "(debug shows tool arguments and results)",
-		status: "Status", config: "Configuration", configHint: "read-only, secrets hidden",
-		loginTitle: "Password required", loginHint: "Enter the panel password (web.token in config.yaml).", login: "Sign in",
+		sttTitle: "Speech-to-text", record: "Record", stopRec: "Stop", uploadFile: "Upload audio",
+		sendToAgent: "Send to agent", outputTitle: "Device speaker",
+		chimeWake: "Wake", chimeDone: "Done", chimeError: "Error",
+		wakeTitle: "Wake word", threshold: "threshold",
+		detections: "Detections", reconnect: "Reconnect",
+		filter: "Filter", logShow: "Show", follow: "Follow", clear: "Clear", serverLevel: "Server level",
+		status: "Status", config: "Configuration",
+		loginTitle: "Password required", login: "Sign in",
 		state_idle: "Idle", state_listening: "Listening", state_thinking: "Thinking", state_speaking: "Speaking",
-		connected: "Connected", disconnected: "Disconnected, reconnecting…",
+		connected: "Connected", disconnected: "Disconnected",
 		wakeHeard: "Wake word", manualWake: "Push-to-talk", heard: "Heard", recorded: "Recorded", reset: "Conversation cleared",
 		confirmQ: "Allow this action?", approve: "Allow", decline: "Decline", approved: "Allowed", declined: "Declined",
 		by_panel: "from the panel", by_voice: "by voice", by_timeout: "timed out", by_cancelled: "cancelled",
-		busy: "The assistant is busy", noSecure: "The browser microphone needs HTTPS or localhost. Use file upload or “Talk now”.",
-		recording: "Recording… click again to stop", transcribing: "Transcribing…", synthesizing: "Synthesizing…",
+		busy: "The assistant is busy", noSecure: "Browser recording needs HTTPS or localhost",
+		recording: "Recording", transcribing: "Transcribing…", synthesizing: "Synthesizing…",
 		empty: "(nothing recognized)", noAudio: "No audio returned", playedDevice: "Played on the device", ttsNone: "TTS is disabled (provider: none)",
 		run: "Run", args: "Arguments (JSON)", schema: "Input schema", denied: "This tool is denied by the policy and not offered to the model.",
 		model: "Model", models: "Configured models", tools: "Tools", language: "Language", version: "Version", uptime: "Uptime",
 		stt: "Speech-to-text", tts: "Text-to-speech", wakeEngine: "Wake word engine", mic: "Microphone", on: "on", off: "off",
 		mcp: "MCP servers", auth: "Password", none: "none", lvl: "Log level", copied: "Done",
 		src_voice: "voice", src_text: "typed", src_audio: "browser mic", allowed: "allowed", confirm: "confirm", deny: "denied",
-		noServers: "No MCP servers configured.", prompts: "prompt(s) in the system prompt",
+		noServers: "No MCP servers configured.", prompts: "prompt(s)",
 	},
 	it: {
-		mute: "Silenzia wake word", unmute: "Wake word silenziata", muteTitle: "Ignora la wake word (il push-to-talk funziona comunque)",
+		mute: "Silenzia", unmute: "Silenziata", muteTitle: "Ignora la wake word (il push-to-talk funziona comunque)",
 		stop: "Stop", stopTitle: "Interrompi voce, ascolto e richiesta in corso",
-		tabLive: "Live", tabTest: "Test", tabTools: "Strumenti", tabLogs: "Log", tabSettings: "Impostazioni",
-		emptyTimeline: "Ancora niente. Pronuncia la wake word, premi “Parla ora” o scrivi una richiesta qui sotto.",
-		chatPlaceholder: "Scrivi una richiesta, es. spegni le luci della cucina", send: "Invia",
-		recTitle: "Registra dal microfono di questo browser", speakReply: "Pronuncia la risposta sul dispositivo",
-		voice: "Voce", talkNow: "Parla ora", pttHint: "Avvia l'ascolto sul microfono del dispositivo, come se avesse sentito la wake word.",
-		pttOff: "Il microfono del dispositivo è spento (voce non avviata o non configurata).",
-		micLevel: "Livello microfono", wakeScores: "Punteggi wake word", noWake: "Nessun motore wake word attivo.",
-		lastUtterance: "Ultima registrazione", noUtterance: "Ancora nessuna registrazione.", retranscribe: "Trascrivi di nuovo",
+		tabLive: "Live", tabTest: "Test", tabTools: "Strumenti", tabLogs: "Log", tabSettings: "Sistema",
+		emptyTimeline: "Ancora nessuna attività",
+		chatPlaceholder: "Scrivi una richiesta", send: "Invia",
+		recTitle: "Registra dal microfono di questo browser", speakReply: "Leggi la risposta sul dispositivo",
+		voice: "Voce", talkNow: "Parla ora",
+		pttOff: "Microfono del dispositivo spento",
+		micLevel: "Microfono", wakeScores: "Wake word", noWake: "Nessun motore wake word",
+		lastUtterance: "Ultima registrazione", noUtterance: "Ancora nessuna", retranscribe: "Trascrivi di nuovo",
 		agent: "Agente", switch: "Cambia", resetConv: "Nuova conversazione",
 		ttsTitle: "Sintesi vocale (TTS)", playDevice: "Riproduci sul dispositivo", playBrowser: "Riproduci qui", ttsSample: "Ciao! Questa è una prova della sintesi vocale.",
-		sttTitle: "Riconoscimento vocale (STT)", record: "Registra", stopRec: "Ferma", uploadFile: "Carica file audio",
-		sttHint: "Registra da questo browser o carica un file: viene trascritto dallo STT configurato senza eseguire l'agente.",
-		sendToAgent: "Invia all'agente", outputTitle: "Uscita audio", outputHint: "Riproduce un breve suono sull'altoparlante del dispositivo per verificare l'uscita.",
-		chimeWake: "Suono attivazione", chimeDone: "Suono fine", chimeError: "Suono errore",
-		wakeTitle: "Wake word", wakeHint: "Pronuncia la wake word e guarda il punteggio. La linea rossa è la soglia: alzala per meno falsi positivi, abbassala se non ti sente.",
-		detections: "Rilevamenti", toolsHint: "Strumenti che l'agente può usare, per server MCP. Clicca uno strumento per eseguirlo a mano.", reconnect: "Riconnetti",
-		filter: "Filtra…", follow: "Segui", clear: "Pulisci", serverLevel: "Livello log del server", debugHint: "(debug mostra argomenti e risultati degli strumenti)",
-		status: "Stato", config: "Configurazione", configHint: "sola lettura, segreti nascosti",
-		loginTitle: "Password richiesta", loginHint: "Inserisci la password del pannello (web.token in config.yaml).", login: "Entra",
+		sttTitle: "Riconoscimento vocale (STT)", record: "Registra", stopRec: "Ferma", uploadFile: "Carica audio",
+		sendToAgent: "Invia all'agente", outputTitle: "Altoparlante",
+		chimeWake: "Attivazione", chimeDone: "Fine", chimeError: "Errore",
+		wakeTitle: "Wake word", threshold: "soglia",
+		detections: "Rilevamenti", reconnect: "Riconnetti",
+		filter: "Filtra", logShow: "Mostra", follow: "Segui", clear: "Pulisci", serverLevel: "Livello server",
+		status: "Stato", config: "Configurazione",
+		loginTitle: "Password richiesta", login: "Entra",
 		state_idle: "In attesa", state_listening: "In ascolto", state_thinking: "Sto pensando", state_speaking: "Sto parlando",
-		connected: "Connesso", disconnected: "Disconnesso, riconnessione…",
+		connected: "Connesso", disconnected: "Disconnesso",
 		wakeHeard: "Wake word", manualWake: "Push-to-talk", heard: "Sentito", recorded: "Registrati", reset: "Conversazione azzerata",
 		confirmQ: "Consentire questa azione?", approve: "Consenti", decline: "Rifiuta", approved: "Consentito", declined: "Rifiutato",
 		by_panel: "dal pannello", by_voice: "a voce", by_timeout: "scaduto", by_cancelled: "annullato",
-		busy: "L'assistente è occupato", noSecure: "Il microfono del browser richiede HTTPS o localhost. Usa il caricamento file o “Parla ora”.",
-		recording: "Registrazione… clicca di nuovo per fermare", transcribing: "Trascrizione…", synthesizing: "Sintesi in corso…",
+		busy: "L'assistente è occupato", noSecure: "La registrazione dal browser richiede HTTPS o localhost",
+		recording: "Registrazione", transcribing: "Trascrizione…", synthesizing: "Sintesi in corso…",
 		empty: "(niente di riconosciuto)", noAudio: "Nessun audio ricevuto", playedDevice: "Riprodotto sul dispositivo", ttsNone: "TTS disattivato (provider: none)",
 		run: "Esegui", args: "Argomenti (JSON)", schema: "Schema di input", denied: "Questo strumento è negato dalla policy e non viene offerto al modello.",
 		model: "Modello", models: "Modelli configurati", tools: "Strumenti", language: "Lingua", version: "Versione", uptime: "Attivo da",
 		stt: "Riconoscimento vocale", tts: "Sintesi vocale", wakeEngine: "Motore wake word", mic: "Microfono", on: "acceso", off: "spento",
 		mcp: "Server MCP", auth: "Password", none: "nessuna", lvl: "Livello log", copied: "Fatto",
 		src_voice: "voce", src_text: "scritto", src_audio: "microfono browser", allowed: "consentito", confirm: "conferma", deny: "negato",
-		noServers: "Nessun server MCP configurato.", prompts: "prompt nel system prompt",
+		noServers: "Nessun server MCP configurato.", prompts: "prompt",
 	},
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("it") ? "it" : "en";
@@ -458,6 +493,7 @@ document.documentElement.lang = LANG;
 for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
 for (const el of document.querySelectorAll("[data-i18n-placeholder]")) el.placeholder = t(el.dataset.i18nPlaceholder);
 for (const el of document.querySelectorAll("[data-i18n-title]")) el.title = t(el.dataset.i18nTitle);
+for (const el of document.querySelectorAll("[data-i18n-aria]")) el.setAttribute("aria-label", t(el.dataset.i18nAria));
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 const $ = (id) => document.getElementById(id);
@@ -515,8 +551,12 @@ let lastTranscribed = null;
 
 // ── tabs ────────────────────────────────────────────────────────────────────
 function showTab(name) {
-	for (const b of document.querySelectorAll("nav button")) b.classList.toggle("active", b.dataset.tab === name);
+	for (const b of document.querySelectorAll("nav button")) {
+		b.classList.toggle("active", b.dataset.tab === name);
+		if (b.dataset.tab === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+	}
 	for (const s of document.querySelectorAll(".tab")) s.classList.toggle("active", s.id === `tab-${name}`);
+	if (name === "live" && follow) timeline.scrollTop = timeline.scrollHeight;
 	if (name === "logs") { unseenErrors = 0; updateLogBadge(); scrollLogs(); }
 	if (name === "tools") loadTools();
 	if (name === "settings") loadConfig();
@@ -531,25 +571,25 @@ function renderStatus() {
 	document.title = `${status.name} · panel`;
 	setState(status.state);
 	setMuted(status.muted);
-	$("model").textContent = status.model;
 	$("pttBtn").disabled = !status.micActive;
-	$("wakeTestPtt").disabled = !status.micActive;
-	$("pttHint").textContent = status.micActive ? (status.micError ? `⚠ ${status.micError}` : t("pttHint")) : t("pttOff");
-	$("pttHint").style.color = status.micError ? "var(--err)" : "";
+	$("pttHint").textContent = status.micActive ? (status.micError ?? "") : t("pttOff");
+	$("pttHint").classList.toggle("err", !!status.micError);
 	$("muteBtn").disabled = !status.micActive;
 	$("wakeInfo").textContent = status.wakeWords.join(", ");
-	$("wakeThreshold").textContent = status.wakeWords.length ? `threshold ${status.wakeWord.threshold}` : "";
+	$("wakeThreshold").textContent = status.wakeWords.length ? `${t("threshold")} ${status.wakeWord.threshold}` : "";
 	$("ttsProvider").textContent = status.tts;
 	$("sttProvider").textContent = status.stt ?? t("none");
 	$("serverLevel").value = status.logLevel;
+	$("agentModel").textContent = status.model;
+	$("agentModel").title = status.model;
+	$("modelInput").placeholder = status.model;
 	const list = $("modelList");
 	list.replaceChildren(...status.models.map((m) => h("option", { value: m })));
 	renderScoresSkeleton();
 	const kv = (pairs) => pairs.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]);
 	$("agentKv").replaceChildren(...kv([
-		[t("model"), status.model],
 		[t("tools"), String(status.tools)],
-		[t("mcp"), status.mcp.length ? status.mcp.map((m) => `${m.connected ? "●" : "○"} ${m.name}`).join("  ") : t("none")],
+		[t("mcp"), status.mcp.length ? status.mcp.map((m) => h("span", { class: "mcp", title: m.connected ? t("connected") : m.error || t("disconnected") }, h("span", { class: `dot ${m.connected ? "ok" : ""}` }), m.name)) : t("none")],
 	]));
 	$("statusKv").replaceChildren(...kv([
 		[t("version"), status.version],
@@ -608,7 +648,7 @@ function clearTimeline() {
 function onTool(e) {
 	const key = `${e.toolName}|${JSON.stringify(e.args ?? {})}`;
 	if (e.phase === "start") {
-		const sum = h("summary", {}, h("span", { class: "spinner" }), "⚙ ", h("b", {}, e.label || e.toolName), " ", h("code", {}, short(e.args, 120)),
+		const sum = h("summary", {}, h("span", { class: "spinner" }), h("b", {}, e.label || e.toolName), " ", h("code", {}, short(e.args, 120)),
 			e.source === "panel" ? h("span", { class: "muted" }, " (panel)") : null);
 		const node = addItem(h("details", { class: "tool" }, sum), e.time);
 		toolNodes.set(key, node);
@@ -616,19 +656,19 @@ function onTool(e) {
 	}
 	let node = toolNodes.get(key);
 	toolNodes.delete(key);
-	if (!node) node = addItem(h("details", { class: "tool" }, h("summary", {}, "⚙ ", h("b", {}, e.label || e.toolName), " ", h("code", {}, short(e.args, 120)))), e.time);
-	node.querySelector(".spinner")?.replaceWith(h("span", { class: "status", style: `color:var(${e.isError ? "--err" : "--ok"})` }, e.isError ? "✗" : "✓"));
+	if (!node) node = addItem(h("details", { class: "tool" }, h("summary", {}, h("b", {}, e.label || e.toolName), " ", h("code", {}, short(e.args, 120)))), e.time);
+	node.querySelector(".spinner")?.replaceWith(h("span", { class: "status", style: `color:var(${e.isError ? "--err" : "--muted"})` }, e.isError ? "✗" : "✓"));
 	if (e.isError) node.classList.add("err");
 	node.append(h("pre", {}, e.result || "(no output)"));
 }
 
 function onConfirm(c, time) {
-	const card = h("div", { class: "confirm" },
-		h("div", { class: "title" }, "⚠️ ", t("confirmQ")),
+	const card = h("div", { class: "approval" },
+		h("div", { class: "title" }, t("confirmQ")),
 		h("div", {}, h("b", {}, c.label), " ", h("code", {}, short(c.args, 300))),
 		h("div", { class: "row", style: "margin-top:8px" },
 			h("button", { class: "primary", onclick: () => answer(c.id, true) }, t("approve")),
-			h("button", { class: "danger", onclick: () => answer(c.id, false) }, t("decline")),
+			h("button", { onclick: () => answer(c.id, false) }, t("decline")),
 			h("span", { class: "muted", style: "font-size:12px" }, c.server ? `MCP: ${c.server}` : ""),
 		));
 	confirmNodes.set(c.id, card);
@@ -639,7 +679,7 @@ function onConfirmResolved(r) {
 	if (!card) return;
 	card.classList.add("done");
 	const row = card.querySelector(".row");
-	row.replaceChildren(h("b", { style: `color:var(${r.approved ? "--ok" : "--err"})` }, r.approved ? t("approved") : t("declined")), h("span", { class: "muted" }, ` (${t(`by_${r.by}`)})`));
+	row.replaceChildren(h("b", {}, r.approved ? t("approved") : t("declined")), h("span", { class: "muted" }, ` (${t(`by_${r.by}`)})`));
 }
 async function answer(id, approve) {
 	try { await api(`/api/confirm/${id}`, { method: "POST", body: { approve } }); } catch (err) { toast(err.message, true); }
@@ -654,22 +694,21 @@ function handle(e, replay = false) {
 			logEntries = [];
 			logBox.replaceChildren();
 			for (const ev of e.history) handle(ev, true);
-			if (!timeline.children.length) timeline.append(h("div", { class: "empty", id: "emptyTimeline" }, h("p", { style: "font-size:28px;margin:0" }, "🏠"), h("p", {}, t("emptyTimeline"))));
+			if (!timeline.children.length) timeline.append(h("div", { class: "empty", id: "emptyTimeline" }, h("p", {}, t("emptyTimeline"))));
 			break;
 		case "state": setState(e.state); break;
 		case "muted": setMuted(e.muted); break;
 		case "wake":
-			eventLine(e.name === "manual" ? `🎙 ${t("manualWake")}` : `👂 ${t("wakeHeard")}: ${e.name}`, "wake", e.time);
+			eventLine(e.name === "manual" ? t("manualWake") : `${t("wakeHeard")}: ${e.name}`, "wake", e.time);
 			if (!replay && e.name !== "manual") { wakeCount++; $("wakeCount").textContent = wakeCount; }
 			break;
 		case "utterance":
-			eventLine(`🎙 ${t("recorded")} ${e.durationSec.toFixed(1)} s (${e.reason})`, "", e.time);
+			eventLine(`${t("recorded")} ${e.durationSec.toFixed(1)} s (${e.reason})`, "", e.time);
 			if (!replay) loadUtterance(e);
 			break;
-		case "transcript": eventLine(`📝 ${t("heard")}: “${e.text}”`, "", e.time); break;
+		case "transcript": eventLine(`${t("heard")}: “${e.text}”`, "", e.time); break;
 		case "request": {
-			const src = { voice: "🎙", text: "⌨", audio: "🌐" }[e.source] ?? "";
-			addItem(h("div", { class: "msg user" }, e.text, h("span", { class: "meta" }, `${src} ${t(`src_${e.source}`)} · ${clock(e.time)}`)), e.time);
+			addItem(h("div", { class: "msg user" }, e.text, h("span", { class: "meta" }, `${t(`src_${e.source}`)} · ${clock(e.time)}`)), e.time);
 			streamingBubble = null;
 			break;
 		}
@@ -683,7 +722,7 @@ function handle(e, replay = false) {
 			streamingBubble = null;
 			bubble.classList.remove("streaming");
 			bubble.classList.toggle("error", !!e.error);
-			const by = e.handledBy === "homeassistant" ? "Home Assistant" : e.model ? `Claude ${e.model}` : null;
+			const by = e.handledBy === "homeassistant" ? "Home Assistant" : e.model ?? null;
 			bubble.replaceChildren(e.text || "…", h("span", { class: "meta" }, [by, e.error ? `error: ${e.error}` : null, clock(e.time)].filter(Boolean).join(" · ")));
 			if (follow) timeline.scrollTop = timeline.scrollHeight;
 			break;
@@ -691,8 +730,8 @@ function handle(e, replay = false) {
 		case "tool": onTool(e); break;
 		case "confirm": onConfirm(e.confirmation, e.time); break;
 		case "confirm-resolved": onConfirmResolved(e); break;
-		case "error": eventLine(`⚠ ${e.message}`, "err", e.time); if (!replay) refreshStatus(); break;
-		case "reset": eventLine(`↺ ${t("reset")}`, "", e.time); break;
+		case "error": eventLine(e.message, "err", e.time); if (!replay) refreshStatus(); break;
+		case "reset": eventLine(t("reset"), "", e.time); break;
 		case "log": addLog(e, replay); break;
 		case "level": setLevel(e.level); break;
 		case "scores": setScores(e.scores); break;
@@ -703,11 +742,11 @@ function handle(e, replay = false) {
 function connect() {
 	es?.close();
 	es = new EventSource("/api/events");
-	es.onopen = () => { $("conn").classList.add("ok"); $("conn").title = t("connected"); };
+	es.onopen = () => { $("conn").classList.add("ok"); };
 	es.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch (err) { console.error(err); } };
 	es.onerror = async () => {
 		$("conn").classList.remove("ok");
-		$("conn").title = t("disconnected");
+		$("conn").textContent = t("disconnected");
 		// EventSource can't see HTTP status codes: check whether we need to sign in.
 		try { const r = await fetch("/api/status", { credentials: "same-origin" }); if (r.status === 401) { es.close(); showLogin(); } } catch {}
 	};
@@ -732,7 +771,6 @@ async function trigger() {
 	try { await api("/api/voice/trigger", { method: "POST" }); } catch (err) { toast(err.message, true); }
 }
 $("pttBtn").addEventListener("click", trigger);
-$("wakeTestPtt").addEventListener("click", trigger);
 $("stopBtn").addEventListener("click", async () => { try { await api("/api/voice/cancel", { method: "POST" }); } catch (err) { toast(err.message, true); } });
 $("muteBtn").addEventListener("click", async () => {
 	try { const r = await api("/api/voice/mute", { method: "POST", body: { muted: !status?.muted } }); setMuted(r.muted); } catch (err) { toast(err.message, true); }
@@ -787,7 +825,7 @@ function setScores(scores) {
 		for (const row of document.querySelectorAll(`.score[data-name="${CSS.escape(name)}"]`)) {
 			const fill = row.querySelector(".fill");
 			fill.style.width = `${Math.min(100, v * 100)}%`;
-			fill.style.background = v >= (status?.wakeWord.threshold ?? 0.5) ? "var(--err)" : "var(--accent)";
+			fill.style.background = v >= (status?.wakeWord.threshold ?? 0.5) ? "var(--text)" : "var(--muted)";
 			row.querySelector(".peak").style.left = `${Math.min(100, scorePeaks[name].v * 100)}%`;
 			row.querySelector(".val").textContent = v.toFixed(2);
 		}
@@ -800,7 +838,7 @@ function loadUtterance(u) {
 	audio.src = `/api/voice/last-utterance.wav?t=${Date.now()}`;
 	audio.classList.remove("hidden");
 	$("uttInfo").textContent = `${u.durationSec.toFixed(1)} s · ${u.reason} · ${clock(Date.now())}`;
-	$("uttRetranscribe").disabled = !status?.stt;
+	$("uttRetranscribe").classList.toggle("hidden", !status?.stt);
 	$("uttResult").textContent = "";
 }
 $("uttRetranscribe").addEventListener("click", async () => {
@@ -906,8 +944,8 @@ function updateRecAvailability() {
 	const sttOk = !!status?.stt;
 	for (const id of ["chatRec", "sttRec"]) $(id).disabled = !ok || !sttOk;
 	$("sttFileBtn").disabled = !sttOk;
-	$("recHint").textContent = ok ? "" : t("noSecure");
-	if (!ok) $("sttHint").textContent = `${t("sttHint")} ${t("noSecure")}`;
+	$("chatRec").title = ok ? t("recTitle") : t("noSecure");
+	$("sttHint").textContent = ok ? "" : t("noSecure");
 }
 /** Toggle-to-record button. `onDone(wavBlob)` runs after the second click (or after 20 s). */
 function recordButton(btn, labelEl, onDone) {
@@ -999,7 +1037,7 @@ for (const b of document.querySelectorAll("[data-chime]")) {
 	b.addEventListener("click", async () => {
 		const out = $("chimeResult");
 		out.className = "result"; out.textContent = "…";
-		try { await api("/api/chime", { method: "POST", body: { kind: b.dataset.chime } }); out.textContent = `✓ ${t("playedDevice")}`; }
+		try { await api("/api/chime", { method: "POST", body: { kind: b.dataset.chime } }); out.textContent = t("playedDevice"); }
 		catch (err) { out.className = "result err"; out.textContent = err.message; }
 	});
 }
@@ -1015,25 +1053,24 @@ function skeletonArgs(schema) {
 }
 function renderServers(servers) {
 	const box = $("servers");
-	if (!servers.length) { box.replaceChildren(h("div", { class: "card muted" }, t("noServers"))); return; }
+	if (!servers.length) { box.replaceChildren(h("div", { class: "surface sec muted" }, t("noServers"))); return; }
 	box.replaceChildren(...servers.map((s) => {
-		const rows = [];
-		for (const tool of s.tools) {
-			const detail = h("tr", { class: "hidden" }, h("td", { colspan: 3 }, toolRunner(tool)));
-			rows.push(h("tr", { class: "tool-row", onclick: () => detail.classList.toggle("hidden") },
-				h("td", {}, h("span", { class: `tag ${tool.decision}` }, t(tool.decision === "allow" ? "allowed" : tool.decision))),
-				h("td", {}, h("code", {}, tool.exposedName ?? tool.name)),
-				h("td", { class: "muted" }, tool.description)), detail);
-		}
-		return h("div", { class: "card" },
+		const rows = s.tools.map((tool) => h("details", { class: "item" },
+			h("summary", {},
+				h("span", { class: `tag ${tool.decision}` }, t(tool.decision === "allow" ? "allowed" : tool.decision)),
+				h("code", { title: tool.exposedName ?? tool.name }, tool.exposedName ?? tool.name),
+				h("span", { class: "desc" }, tool.description)),
+			toolRunner(tool)));
+		return h("div", { class: "surface server" },
 			h("h2", {}, h("span", { class: `dot ${s.connected ? "ok" : ""}` }), s.name,
 				h("span", { class: "right muted" }, s.connected ? `${s.tools.length} ${t("tools").toLowerCase()}${s.prompts ? ` · ${s.prompts} ${t("prompts")}` : ""}` : s.error || "not connected")),
-			s.tools.length ? h("table", {}, h("tbody", {}, rows)) : null);
+			rows);
 	}));
 }
 function toolRunner(tool) {
-	if (tool.decision === "deny") return h("div", { class: "muted" }, t("denied"));
-	const args = h("textarea", { rows: 3, spellcheck: "false", style: "font-family:var(--mono);font-size:12px" });
+	const full = tool.description ? h("p", { class: "full" }, tool.description) : null;
+	if (tool.decision === "deny") return h("div", { class: "detail" }, full, h("div", { class: "muted" }, t("denied")));
+	const args = h("textarea", { rows: 3, spellcheck: "false", "aria-label": t("args") });
 	args.value = JSON.stringify(skeletonArgs(tool.inputSchema), null, 1);
 	const out = h("pre", { class: "hidden" });
 	const run = h("button", { class: "primary small", onclick: async () => {
@@ -1047,12 +1084,13 @@ function toolRunner(tool) {
 			out.textContent = `${r.ok ? "✓" : "✗"} ${r.ms} ms\n${r.result}`;
 		} catch (err) { toast(err.message, true); }
 		finally { run.disabled = false; }
-	} }, `▶ ${t("run")}`);
-	return h("div", { class: "field", style: "margin:0" },
-		h("label", {}, t("args")), args,
-		h("div", { class: "row" }, run, tool.decision === "confirm" ? h("span", { class: "tag confirm" }, t("confirm")) : null),
-		h("details", {}, h("summary", { class: "muted", style: "font-size:12px;cursor:pointer" }, t("schema")), h("pre", {}, JSON.stringify(tool.inputSchema, null, 2))),
-		out);
+	} }, t("run"));
+	return h("div", { class: "detail" },
+		full,
+		h("div", {}, h("label", {}, t("args")), args),
+		h("div", { class: "row" }, run),
+		out,
+		h("details", {}, h("summary", {}, t("schema")), h("pre", {}, JSON.stringify(tool.inputSchema, null, 2))));
 }
 async function loadTools() {
 	try { renderServers(await api("/api/tools")); } catch (err) { toast(err.message, true); }
