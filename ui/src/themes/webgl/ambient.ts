@@ -4,24 +4,9 @@
  * behind everything and the weather on every card's glass.
  */
 import { useEffect, useMemo, useState } from "react";
-import { clockDay, type SkyParams, skyFor } from "./components";
+import { type Ambient, useLive } from "../../live";
+import { type SkyParams, skyFor } from "./components";
 import { type Environment, environment, type Season, SEASONS } from "./gl/sky";
-import { type Ambient, useLive } from "./live";
-
-/** Day or night by the local clock, rechecked every minute. */
-export function useClockDay(): boolean {
-	const [day, setDay] = useState(clockDay);
-	useEffect(() => {
-		const timer = window.setInterval(() => setDay(clockDay()), 60_000);
-		return () => clearInterval(timer);
-	}, []);
-	return day;
-}
-
-/** Whether the sun is up: from Home Assistant when it knows, else from the clock. */
-export function isDaytime(ambient: Ambient | null | undefined, clock: boolean): boolean {
-	return ambient?.day ?? clock;
-}
 
 /**
  * Overrides for trying the sky out, from the page's query string:

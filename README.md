@@ -73,6 +73,24 @@ node dist/cli.js voice --web  # same thing, starting from voice mode
 
 See [Web app and generative dashboards](#web-app-and-generative-dashboards) and [Web control panel](#web-control-panel) below.
 
+## Choosing the model
+
+`agent.provider` picks what runs the agent:
+
+- **`claude`** (default): Claude Code, on the account it is logged in with. See [Claude Code](#claude-code).
+- **`openai`**: any OpenAI-compatible `/chat/completions` endpoint, such as Groq, OpenAI, Ollama or LM Studio. Claude Code isn't needed.
+
+```yaml
+agent:
+  provider: openai
+  baseUrl: https://api.groq.com/openai/v1   # or http://localhost:11434/v1 (Ollama)
+  apiKey: ${GROQ_API_KEY}                   # local servers usually need none
+  model: qwen/qwen3.8-27b                   # required: the endpoint's model id
+  fallbackModels: [openai/gpt-oss-20b]
+```
+
+The tools, the allow / deny / confirm policy, the fast path, the live context and the handbook work the same on both. With `openai`, Casa calls the tools itself: denied tools are never offered to the model. The model needs function calling, and a request sends the prompt, handbook and tool list each time, so check your endpoint's limits (tokens per minute on a free plan) and, on Ollama, a context window large enough for them.
+
 ## Claude Code
 
 Casa keeps one headless Claude Code process running and writes one message per request to it:
@@ -212,7 +230,9 @@ browser ── TanStack AI useChat ── POST /api/agui (AG-UI RunAgentInput �
 - **The agent's tools.** Casa runs a loopback MCP server, `casa_ui`, and gives Claude its tools: `find_entities`, `show_dashboard`, `add_widgets`, `remove_widgets`, `get_dashboard`. Widgets are checked before they are shown (entities must exist, be the right kind, and be numeric for charts) and Claude gets told what to fix.
 - **What the dashboard may see.** By default (`web.entities: exposed`) only entities exposed to Assist, the same ones the voice agent sees. Taps call Home Assistant directly, but only on entities that are on the dashboard and only from a fixed allow-list (lights, switches, fans, covers, climate, media, scenes, vacuums). Locks, alarms, scripts and garage doors are display-only: those go through the agent and its confirm policy.
 
-**The component library** (`ui/src/components`, live demo at `#components`): `Skybox` (the backdrop: sun, moon, stars, season and weather; astronomy in `gl/sky.ts`), `Aurora` (the older lamp-lit backdrop, lit by the weather outside; every surface also shows that weather on its glass, see `gl/weather.ts`), `Orb`, `GlowPanel` (volumetric light in each lamp's real colour, lighting the HTML), `FillPanel` (liquid that floods a switch), `LiquidOrb` (a glass orb of liquid with caustics and bubbles, refracting the number), `NeonSpark` and `NeonChart` (self-drawing lines under a big figure), `ThermalRing` (cold-to-hot ring with heat haze or frost on the HTML), `SkyPanel` (live sky; rain beads on the glass and each drop refracts the text), `WavePanel` (light ribbons that move with the music), `ShutterPanel` (daylight leaking through blinds), `GlassPanel` (caustics and a dispersive lens under the pointer). Every one is a `<Surface>`: a WebGL2 shader with live HTML inside.
+**Themes** (`ui/src/themes`): each device picks its look on first run, with the whole screen as a live preview, and can switch any time from the menu. Widgets own the behaviour and content; a theme supplies the panels they sit on, the backdrop, the assistant's presence and its CSS (see `themes/types.ts`), and only names what it changes, inheriting the rest from `themes/base`. To add one, make a folder and list it in `THEMES` in `themes/store.ts`. Themes ship with the app and load as separate chunks, so a device only downloads the one it shows. `Casa` is the WebGL library below; `Mono` and `Colorful` are the base panels with their own stylesheets.
+
+**Casa's component library** (`ui/src/themes/webgl/components.tsx`, live demo at `#components`): `Skybox` (the backdrop: sun, moon, stars, season and weather; astronomy in `gl/sky.ts`), `Aurora` (the older lamp-lit backdrop, lit by the weather outside; every surface also shows that weather on its glass, see `gl/weather.ts`), `Orb`, `GlowPanel` (volumetric light in each lamp's real colour, lighting the HTML), `FillPanel` (liquid that floods a switch), `LiquidOrb` (a glass orb of liquid with caustics and bubbles, refracting the number), `NeonSpark` and `NeonChart` (self-drawing lines under a big figure), `ThermalRing` (cold-to-hot ring with heat haze or frost on the HTML), `SkyPanel` (live sky; rain beads on the glass and each drop refracts the text), `WavePanel` (light ribbons that move with the music), `ShutterPanel` (daylight leaking through blinds), `GlassPanel` (caustics and a dispersive lens under the pointer). Every one is a `<Surface>`: a WebGL2 shader with live HTML inside.
 
 ![The component library](docs/components.jpg)
 

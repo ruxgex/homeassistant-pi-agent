@@ -1,8 +1,9 @@
 import { fetchServerSentEvents, type UIMessage, useChat } from "@tanstack/ai-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { type Mood, Orb } from "../components";
 import { type Confirmation, onCustom, useLive } from "../live";
+import { usePack } from "../themes/store";
+import type { Mood } from "../themes/types";
 
 /** crypto.randomUUID needs a secure context; the panel is often plain http on the LAN. */
 export function newId(): string {
@@ -68,7 +69,7 @@ interface VoiceTurn {
 }
 
 /**
- * The only chrome: a pill with the orb and a text field, the latest exchange whispered above it,
+ * The only chrome: a pill with the assistant's presence and a text field, the latest exchange whispered above it,
  * and confirmations when a tool needs a yes. Runs on TanStack AI's `useChat` over AG-UI.
  */
 export function Chat({
@@ -88,6 +89,7 @@ export function Chat({
 	/** Called whenever the transcript changes, so the app can save it. */
 	onMessages?: (messages: readonly UIMessage[]) => void;
 }) {
+	const { Presence } = usePack();
 	const connection = useMemo(() => fetchServerSentEvents("/api/agui", { headers: { "X-Casa": "1" } }), []);
 	const forwardedProps = useMemo(() => ({ speak }), [speak]);
 	const chat = useChat({ threadId, connection, forwardedProps, initialMessages });
@@ -217,7 +219,7 @@ export function Chat({
 								))}
 							</span>
 						) : null}
-						{reply ? <span className="w-reply">{reply}</span> : chat.isLoading ? <span className="w-reply thinking">…</span> : null}
+						{reply ? <span className="w-reply">{reply}</span> : chat.isLoading ? <span className="w-reply thinking" aria-label="Thinking"><i /></span> : null}
 						{chat.error ? <span className="w-reply error">{chat.error.message}</span> : null}
 					</button>
 				) : null}
@@ -234,7 +236,7 @@ export function Chat({
 							else void api.talk().catch(() => {});
 						}}
 					>
-						<Orb mood={mood} level={level} className="orb-mini" />
+						<Presence mood={mood} level={level} className="orb-mini" />
 					</button>
 					<input
 						ref={input}

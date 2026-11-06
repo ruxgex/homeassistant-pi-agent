@@ -81,6 +81,9 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 	const input = (raw && typeof raw === "object" ? stripNulls(raw) : {}) as Record<string, any>;
 	input.agent ??= {};
 	input.voice ??= {};
+	if (input.agent.provider === "openai" && !input.agent.model) {
+		throw new ConfigError('agent.provider "openai" needs agent.model: the endpoint\'s model id, e.g. qwen/qwen3.8-27b');
+	}
 
 	// Value.Default does not descend into records or unions, so fill those explicitly.
 	if (input.mcpServers && typeof input.mcpServers === "object") {
@@ -101,6 +104,7 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 		return isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
 	};
 	config.agent.workDir = rel(config.agent.workDir);
+	config.agent.baseUrl = config.agent.baseUrl.replace(/\/+$/, "");
 	if (config.agent.claudeMd !== false) config.agent.claudeMd = config.agent.claudeMd ? rel(config.agent.claudeMd) : BUNDLED_CLAUDE_MD;
 	config.voice.wakeWord.modelDir = rel(config.voice.wakeWord.modelDir);
 	config.voice.wakeWord.models = config.voice.wakeWord.models.map((m) => (/[/\\]|\.(onnx|tflite)$/.test(m) ? rel(m) : m));

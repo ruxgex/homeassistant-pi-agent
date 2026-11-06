@@ -33,14 +33,15 @@
     "@ag-ui/core": "^1.0.3",
     "@fontsource-variable/literata": "^5.3.0",
     "@modelcontextprotocol/sdk": "^1.20.0",
+    "@tanstack/ai": "^1.2.0",
+    "@tanstack/ai-openai": "^1.1.1",
     "typebox": "^1.4.3",
     "yaml": "^2.8.1"
   },
   "devDependencies": {
     "@fontsource-variable/figtree": "^5.3.0",
-    "@tanstack/ai": "^1.0.1",
-    "@tanstack/ai-client": "^1.0.1",
-    "@tanstack/ai-react": "^1.0.1",
+    "@tanstack/ai-client": "^1.1.0",
+    "@tanstack/ai-react": "^1.0.2",
     "@types/node": "^22.10.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

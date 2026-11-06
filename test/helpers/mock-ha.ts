@@ -57,10 +57,29 @@ export async function startMockHomeAssistant() {
 		for (const s of subscribers) s({ event_type: "state_changed", data: { entity_id: id, old_state: old, new_state: stateObj(id) } });
 	};
 
+	/** The Assist device names above, as entities: an intent also changes the entity, so the dashboard sees it. */
+	const deviceEntities: Record<string, string> = { "kitchen lights": "light.kitchen", "living room lamp": "light.living_room_lamp", "front door": "lock.front_door" };
+	const entityFor = (name: string) =>
+		deviceEntities[name] ?? Object.keys(states).find((id) => String(states[id].attributes.friendly_name ?? "").toLowerCase() === name);
+	/** HassTurnOn/HassTurnOff on a device or entity name; false when nothing matches. */
+	const turn = (name: string, on: boolean): boolean => {
+		const id = entityFor(name);
+		if (!(name in devices) && !id) return false;
+		if (name in devices) devices[name] = on ? "on" : "off";
+		if (id) {
+			const domain = id.split(".")[0];
+			const attributes = { ...states[id].attributes };
+			if (domain === "light" && !on) delete attributes.brightness;
+			if (domain === "cover") attributes.current_position = on ? 100 : 0;
+			setState(id, domain === "lock" ? (on ? "locked" : "unlocked") : domain === "cover" ? (on ? "open" : "closed") : on ? "on" : "off", attributes);
+		}
+		return true;
+	};
+
 	// A toy version of HA's built-in intent matcher: "turn on/off the <device>".
 	const recognize = (text: string): { intent: string; device: string } | undefined => {
 		const m = /^turn (on|off) (?:the )?(.+?)[.!]?$/i.exec(text.trim());
-		if (!m || !(m[2].toLowerCase() in devices)) return undefined;
+		if (!m || !(m[2].toLowerCase() in devices || entityFor(m[2].toLowerCase()))) return undefined;
 		return { intent: m[1].toLowerCase() === "on" ? "HassTurnOn" : "HassTurnOff", device: m[2].toLowerCase() };
 	};
 
@@ -83,8 +102,7 @@ export async function startMockHomeAssistant() {
 					return { content: [{ type: "text", text: Object.entries(devices).map(([n, s]) => `- ${n}: ${s}`).join("\n") }] };
 				case "HassTurnOn":
 				case "HassTurnOff": {
-					if (!(name in devices)) return { isError: true, content: [{ type: "text", text: `MatchFailedError: no device named ${name}` }] };
-					devices[name] = req.params.name === "HassTurnOn" ? "on" : "off";
+					if (!turn(name, req.params.name === "HassTurnOn")) return { isError: true, content: [{ type: "text", text: `MatchFailedError: no device named ${name}` }] };
 					return { content: [{ type: "text", text: JSON.stringify({ success: true, targets: [name] }) }] };
 				}
 				default:
@@ -114,8 +132,9 @@ export async function startMockHomeAssistant() {
 				res.end(JSON.stringify({ response: { response_type: "error", data: { code: "no_intent_match" }, speech: { plain: { speech: "Sorry, I couldn't understand that" } } } }));
 				return;
 			}
-			devices[hit.device] = hit.intent === "HassTurnOn" ? "on" : "off";
-			res.end(JSON.stringify({ response: { response_type: "action_done", speech: { plain: { speech: `Turned ${devices[hit.device]} the ${hit.device}` } } } }));
+			const on = hit.intent === "HassTurnOn";
+			turn(hit.device, on);
+			res.end(JSON.stringify({ response: { response_type: "action_done", speech: { plain: { speech: `Turned ${on ? "on" : "off"} the ${hit.device}` } } } }));
 			return;
 		}
 		if (!req.url?.startsWith("/api/mcp")) {
@@ -189,7 +208,8 @@ export async function startMockHomeAssistant() {
 				} else if (msg.type === "call_service") {
 					serviceCalls.push({ domain: msg.domain, service: msg.service, data: msg.service_data, target: msg.target });
 					const id = msg.target?.entity_id;
-					if (msg.domain === "light" && states[id]) setState(id, msg.service === "toggle" ? (states[id].state === "on" ? "off" : "on") : msg.service === "turn_on" ? "on" : "off");
+					if (["light", "switch", "fan", "input_boolean"].includes(msg.domain) && states[id] && ["toggle", "turn_on", "turn_off"].includes(msg.service))
+						setState(id, msg.service === "toggle" ? (states[id].state === "on" ? "off" : "on") : msg.service === "turn_on" ? "on" : "off");
 					send({ id: msg.id, type: "result", success: true, result: { context: {} } });
 				} else if (msg.type === "history/history_during_period") {
 					const now = Date.now() / 1000;

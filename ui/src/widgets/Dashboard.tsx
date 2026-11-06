@@ -1,10 +1,8 @@
 import { type KeyboardEvent, type PointerEvent as RPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Widget } from "../live";
+import { usePack } from "../themes/store";
 import { WidgetView } from "./Widgets";
-
-/** Each widget is a WebGL context and browsers keep ~16 alive; old widgets skip their exit past this. */
-const CONTEXT_BUDGET = 13;
 
 type Size = Widget["size"];
 const SIZES: Size[] = ["s", "m", "l", "xl"];
@@ -82,6 +80,7 @@ function toast(text: string) {
  * the grip (top right, beside the ×) drags a widget to another place, the corner (bottom right) resizes it.
  */
 export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: DashboardProps) {
+	const budget = usePack().widgetBudget ?? Number.POSITIVE_INFINITY;
 	const [slots, setSlots] = useState<Slot[]>(() => widgets.map((w, i) => ({ widget: w, leaving: false, delay: i * 90 })));
 	const prev = useRef(widgets);
 	// Changes made by hand, shown until the dashboard from the server catches up with them.
@@ -105,7 +104,7 @@ export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: Dashboa
 			let fresh = 0;
 			const next: Slot[] = widgets.map((w) => ({ widget: w, leaving: false, delay: known.has(w.id) ? 0 : 120 + fresh++ * 110 }));
 			const gone = old.filter((s) => !ids.has(s.widget.id) && !s.leaving);
-			if (next.length + gone.length + old.filter((s) => s.leaving).length <= CONTEXT_BUDGET) {
+			if (next.length + gone.length + old.filter((s) => s.leaving).length <= budget) {
 				for (const g of gone) {
 					const at = old.findIndex((s) => s.widget.id === g.widget.id);
 					next.splice(Math.min(at, next.length), 0, { ...g, leaving: true });

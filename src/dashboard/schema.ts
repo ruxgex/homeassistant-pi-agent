@@ -1,8 +1,9 @@
 import { type Static, Type } from "typebox";
 
 /**
- * The widget catalog the agent composes dashboards from. Every kind is rendered by a WebGL
- * component in the web app (ui/src/widgets); the descriptions here are what Claude reads.
+ * The widget catalog the agent composes dashboards from. The web app renders every kind in the
+ * theme each device picked (ui/src/widgets, ui/src/themes), so the descriptions here, which are
+ * what Claude reads, say what a widget does and not what it looks like.
  */
 export type WidgetKind = "light" | "toggle" | "scene" | "gauge" | "stat" | "chart" | "climate" | "weather" | "media" | "cover" | "entities" | "note";
 export const WIDGET_SIZES = ["s", "m", "l", "xl"] as const;
@@ -19,17 +20,17 @@ interface KindSpec {
 }
 
 export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
-	light: { domains: ["light"], max: 8, size: "s", about: "Lights as glowing tiles in their real colour. Tap toggles, drag sets brightness. Several lights become a room strip." },
-	toggle: { domains: ["switch", "input_boolean", "fan"], max: 8, size: "s", about: "On/off switches with a ripple." },
+	light: { domains: ["light"], max: 8, size: "s", about: "Lights in their real colour. Tap toggles, drag sets brightness. Several lights become a room strip." },
+	toggle: { domains: ["switch", "input_boolean", "fan"], max: 8, size: "s", about: "On/off switches." },
 	scene: { domains: ["scene"], max: 8, size: "m", about: "Buttons that activate scenes." },
-	gauge: { domains: ["sensor", "number", "input_number"], max: 1, numeric: true, size: "s", about: "Liquid orb filled to the value. props: min, max, label." },
-	stat: { domains: ["sensor", "number", "input_number"], max: 1, numeric: true, size: "m", about: "Big holographic number with a neon sparkline. props: hours (default 24), decimals." },
-	chart: { domains: ["sensor", "number", "input_number"], max: 4, numeric: true, size: "l", about: "Neon line chart of up to 4 numeric sensors. props: hours (default 24)." },
-	climate: { domains: ["climate"], max: 1, size: "m", about: "Thermostat dial with heat haze; +/- changes the set point." },
-	weather: { domains: ["weather"], max: 1, size: "m", about: "Live sky with temperature, humidity and wind. The whole screen already shows the weather outside (light, rain on the glass, snow, fog), so add this only when asked for weather details." },
-	media: { domains: ["media_player"], max: 1, size: "m", about: "Now playing with a live waveform and transport controls." },
-	cover: { domains: ["cover"], max: 4, size: "s", about: "Blinds and shutters drawn at their position; drag to move." },
-	entities: { domains: [], max: 12, size: "m", about: "A compact glass list of any entities and their states." },
+	gauge: { domains: ["sensor", "number", "input_number"], max: 1, numeric: true, size: "s", about: "One value shown against its range. props: min, max, label." },
+	stat: { domains: ["sensor", "number", "input_number"], max: 1, numeric: true, size: "m", about: "A big number with a sparkline. props: hours (default 24), decimals." },
+	chart: { domains: ["sensor", "number", "input_number"], max: 4, numeric: true, size: "l", about: "Line chart of up to 4 numeric sensors. props: hours (default 24)." },
+	climate: { domains: ["climate"], max: 1, size: "m", about: "Thermostat dial; +/- changes the set point." },
+	weather: { domains: ["weather"], max: 1, size: "m", about: "Conditions with temperature, humidity and wind. The top of the screen already shows the temperature and conditions outside, so add this only when asked for weather details." },
+	media: { domains: ["media_player"], max: 1, size: "m", about: "Now playing with transport controls." },
+	cover: { domains: ["cover"], max: 4, size: "s", about: "Blinds and shutters at their position; drag to move." },
+	entities: { domains: [], max: 12, size: "m", about: "A compact list of any entities and their states." },
 	note: { domains: [], max: 0, size: "m", about: "Text you write: summaries, tips, answers. props.text (markdown: # heading, **bold**, - lists), props.icon (one emoji)." },
 };
 
@@ -73,7 +74,7 @@ export interface Dashboard {
 	updatedAt: number;
 }
 
-/** Each widget is a WebGL context in the browser, which keeps ~16 alive (the backdrop and orb use two). */
+/** In the Casa theme each widget is a WebGL context, and browsers keep ~16 alive (the backdrop and orb use two). */
 export const MAX_WIDGETS = 12;
 
 export function emptyDashboard(): Dashboard {

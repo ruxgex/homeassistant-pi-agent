@@ -3,7 +3,7 @@ import { buildClaudeArgs, buildMcpConfig } from "../src/agent/claude-cli.js";
 import { existsSync } from "node:fs";
 import { buildSystemPrompt, buildUserMessage } from "../src/agent/prompt.js";
 import { BUNDLED_CLAUDE_MD, buildConfig, ConfigError, interpolateEnv } from "../src/config/load.js";
-import { claudeToolName, decideTool } from "../src/mcp/policy.js";
+import { bareToolName, claudeToolName, decideTool } from "../src/mcp/policy.js";
 
 describe("config", () => {
 	it("interpolates environment variables with fallbacks", () => {
@@ -55,6 +55,14 @@ describe("tool policy", () => {
 		expect(decideTool("HassUnlock", policy)).toBe("confirm");
 		expect(decideTool("HassBroadcast", policy)).toBe("deny");
 		expect(decideTool("todo_add", policy)).toBe("deny");
+	});
+	it("applies policy patterns to tools Home Assistant prefixes with a domain", () => {
+		const policy = { allow: ["*"], deny: ["HassBroadcast"], confirm: ["HassTurnOff", "*Lock*"] };
+		expect(bareToolName("intent__HassTurnOff")).toBe("HassTurnOff");
+		expect(bareToolName("HassTurnOff")).toBe("HassTurnOff");
+		expect(decideTool("intent__HassTurnOn", policy)).toBe("allow");
+		expect(decideTool("intent__HassTurnOff", policy)).toBe("confirm");
+		expect(decideTool("assist_satellite__HassBroadcast", policy)).toBe("deny");
 	});
 	it("names tools the way Claude Code does", () => {
 		expect(claudeToolName("homeassistant", "HassTurnOn")).toBe("mcp__homeassistant__HassTurnOn");

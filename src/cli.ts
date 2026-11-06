@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { createInterface, type Interface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { checkClaude, type ConfirmRequest, HomeAgent } from "./agent/home-agent.js";
+import { checkClaude } from "./agent/claude-backend.js";
+import { type ConfirmRequest, HomeAgent } from "./agent/home-agent.js";
 import { ConfigError, loadConfig } from "./config/load.js";
 import type { Config } from "./config/schema.js";
 import { DashboardService } from "./dashboard/service.js";
@@ -56,7 +57,7 @@ function setup(values: { config?: string; model?: string; verbose?: boolean; qui
 }
 
 async function connectMcp(config: Config): Promise<McpManager> {
-	log.debug(`Claude Code ${await checkClaude(config.agent.command)}`);
+	if (config.agent.provider === "claude") log.debug(`Claude Code ${await checkClaude(config.agent.command)}`);
 	const mcp = new McpManager(config.mcpServers);
 	if (mcp.connections.length === 0) {
 		log.warn("No MCP servers configured: set `homeassistant` or `mcpServers` in the config so the agent can control your home.");
@@ -91,7 +92,7 @@ async function runChat(config: Config, autoYes: boolean): Promise<void> {
 	const agent = new HomeAgent({ config, mcp, mode: "text", confirm: terminalConfirm(() => rl, autoYes) });
 	await agent.warmUp();
 	rl = createInterface({ input: process.stdin, output: process.stdout });
-	console.log(`${config.agent.name} ready (Claude Code, ${agent.model}, ${agent.tools.length} tools). Type /exit to quit.\n`);
+	console.log(`${config.agent.name} ready (${agent.backendLabel}, ${agent.model}, ${agent.tools.length} tools). Type /exit to quit.\n`);
 
 	const shutdown = async () => {
 		rl?.close();
@@ -235,7 +236,7 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 	process.on("SIGINT", stop);
 	process.on("SIGTERM", stop);
 	const parts = [voice ? "voice assistant" : "", panel ? "web panel" : ""].filter(Boolean).join(" + ");
-	log.info(`${config.agent.name} ${parts} ready (Claude Code, ${agent.model}, ${agent.tools.length} tools)`);
+	log.info(`${config.agent.name} ${parts} ready (${agent.backendLabel}, ${agent.model}, ${agent.tools.length} tools)`);
 	await new Promise(() => {});
 }
 

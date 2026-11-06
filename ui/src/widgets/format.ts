@@ -143,8 +143,7 @@ export function normalise(series: number[][], shared: boolean): { data: number[]
 	};
 }
 
-/** Series colours: amber, sage, rose, dusty blue. */
-export const SERIES_COLORS = ["#eba45e", "#86c5a6", "#e0909c", "#8fb3d9"];
+export const rgbToHex = (rgb: number[]) => `#${rgb.map((v) => Math.round(Math.min(Math.max(v, 0), 255)).toString(16).padStart(2, "0")).join("")}`;
 
 export function shortName(s: EntityState | undefined, area?: string): string {
 	if (!s) return "";

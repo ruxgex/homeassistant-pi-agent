@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { angleDiff, bodies, environment, heading, seasons, skyColors } from "../ui/src/gl/sky";
+import { angleDiff, bodies, environment, heading, seasons, skyColors } from "../ui/src/themes/webgl/gl/sky";
 
 const AMSTERDAM = { latitude: 52.37, longitude: 4.89 };
 

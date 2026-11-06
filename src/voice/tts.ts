@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { HomeAssistantConfig, TtsConfig } from "../config/schema.js";
+import { openAiApiKey } from "../util/api-key.js";
 import type { Speaker } from "./audio/devices.js";
 import { encodeWav } from "./audio/wav.js";
 import { primaryLanguage } from "./stt.js";
@@ -36,7 +37,7 @@ export class OpenAiTts implements TextToSpeech {
 	constructor(private readonly cfg: Extract<TtsConfig, { provider: "openai" }>) {}
 
 	async speak(text: string, speaker: Speaker, signal?: AbortSignal): Promise<void> {
-		const apiKey = this.cfg.apiKey ?? process.env.OPENAI_API_KEY;
+		const apiKey = openAiApiKey(this.cfg.baseUrl, this.cfg.apiKey);
 		const audio = await fetchAudio(
 			`${this.cfg.baseUrl.replace(/\/+$/, "")}/audio/speech`,
 			{

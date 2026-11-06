@@ -1,0 +1,105 @@
+/** A made-up home for the screens that show widgets without a server: the component library and the theme picker. */
+import { useEffect } from "react";
+import { type EntityState, endDemo, getLiveEntity as liveEntity, type LiveSnapshot, setDemoEntity, setDemoSnapshot, type Widget } from "./live";
+
+const iso = () => new Date().toISOString();
+const e = (entity_id: string, state: string, name: string, extra: Partial<EntityState> = {}): EntityState => ({
+	entity_id,
+	state,
+	name,
+	attributes: {},
+	last_changed: iso(),
+	...extra,
+});
+
+const ENTITIES: EntityState[] = [
+	e("light.sofa", "on", "Sofa lamp", { area: "Living room", attributes: { brightness: 190, rgb_color: [255, 170, 90] } }),
+	e("light.ceiling", "on", "Ceiling", { area: "Living room", attributes: { brightness: 140, color_temp_kelvin: 4200 } }),
+	e("light.shelf", "on", "Shelf strip", { area: "Living room", attributes: { brightness: 255, rgb_color: [120, 90, 255] } }),
+	e("light.reading", "off", "Reading light", { area: "Living room" }),
+	e("switch.coffee", "on", "Coffee machine", { area: "Kitchen" }),
+	e("sensor.humidity", "47", "Humidity", { unit: "%", device_class: "humidity", area: "Living room" }),
+	e("sensor.power", "1240", "House power", { unit: "W", device_class: "power" }),
+	e("sensor.living_temp", "21.6", "Living room", { unit: "°C", device_class: "temperature" }),
+	e("sensor.bedroom_temp", "19.2", "Bedroom", { unit: "°C", device_class: "temperature" }),
+	e("sensor.outdoor_temp", "11.4", "Outside", { unit: "°C", device_class: "temperature" }),
+	e("climate.living", "heat", "Thermostat", {
+		attributes: { current_temperature: 21.6, temperature: 22.5, hvac_action: "heating", min_temp: 7, max_temp: 30, target_temp_step: 0.5, temperature_unit: "°C" },
+	}),
+	e("weather.home", "rainy", "Home", { attributes: { temperature: 11.4, humidity: 82, wind_speed: 14, wind_speed_unit: "km/h", temperature_unit: "°C" } }),
+	e("media_player.living", "playing", "Living room speaker", {
+		attributes: { media_title: "Saudade", media_artist: "Bonobo", volume_level: 0.6, media_duration: 260, media_position: 70 },
+	}),
+	e("cover.bedroom", "open", "Bedroom blinds", { area: "Bedroom", attributes: { current_position: 62 } }),
+	e("lock.front", "locked", "Front door", { area: "Hall" }),
+	e("binary_sensor.window", "off", "Kitchen window", { area: "Kitchen" }),
+	e("sensor.washer", "Rinsing", "Washing machine", { area: "Utility" }),
+	e("scene.movie", "scening", "Movie night"),
+	e("scene.dinner", "scening", "Dinner"),
+	e("scene.relax", "scening", "Relax"),
+];
+
+const WIDGETS: Widget[] = [
+	{ id: "weather", kind: "weather", entities: ["weather.home"], size: "m", props: {} },
+	{ id: "sofa", kind: "light", title: "Sofa lamp", entities: ["light.sofa"], size: "s", props: {} },
+	{ id: "humidity", kind: "gauge", entities: ["sensor.humidity"], size: "s", props: {} },
+	{ id: "living-lights", kind: "light", title: "Living room", entities: ["light.ceiling", "light.shelf", "light.reading"], size: "m", props: {} },
+	{ id: "power", kind: "stat", entities: ["sensor.power"], size: "m", props: { hours: 24 } },
+	{ id: "temps", kind: "chart", title: "Temperatures", entities: ["sensor.living_temp", "sensor.bedroom_temp", "sensor.outdoor_temp"], size: "l", props: { hours: 24 } },
+	{ id: "thermostat", kind: "climate", entities: ["climate.living"], size: "m", props: {} },
+	{ id: "music", kind: "media", entities: ["media_player.living"], size: "m", props: {} },
+	{ id: "blinds", kind: "cover", entities: ["cover.bedroom"], size: "s", props: {} },
+	{ id: "coffee", kind: "toggle", entities: ["switch.coffee"], size: "s", props: {} },
+	{ id: "status", kind: "entities", title: "House", entities: ["lock.front", "binary_sensor.window", "sensor.washer", "sensor.outdoor_temp"], size: "m", props: {} },
+	{
+		id: "note",
+		kind: "note",
+		title: "Tonight",
+		entities: [],
+		size: "m",
+		props: { icon: "✦", text: "Rain until **22:00**, then clearing.\n- Heating holds 22.5° until bedtime\n- Washing finishes in ~25 min" },
+	},
+];
+
+const SNAPSHOT: LiveSnapshot = {
+	dashboard: { title: "Component library", subtitle: "Every widget kind on demo data", widgets: WIDGETS, updatedAt: Date.now() },
+	entities: Object.fromEntries(ENTITIES.map((x) => [x.entity_id, x])),
+	voice: { state: "idle", muted: false },
+	confirmations: [],
+	ha: { configured: true, connected: true },
+	ambient: { condition: "rainy", temperature: 11.4, temperatureUnit: "°C", humidity: 82, windSpeed: 14, windSpeedUnit: "km/h" },
+};
+
+/** While mounted, the screen shows the made-up home: values keep changing and taps act on it. */
+export function useDemoHome(): void {
+	useEffect(() => {
+		setDemoSnapshot(SNAPSHOT);
+		let n = 0;
+		const timer = window.setInterval(() => {
+			n++;
+			const ents = SNAPSHOT.entities;
+			setDemoEntity("sensor.power", { state: String(Math.round(900 + Math.random() * 900)) });
+			setDemoEntity("sensor.humidity", { state: String(Math.round(40 + 20 * (0.5 + 0.5 * Math.sin(n / 3)))) });
+			setDemoEntity("climate.living", { attributes: { ...ents["climate.living"].attributes, current_temperature: 21.6 + Math.sin(n / 4) * 0.6 } });
+		}, 2500);
+		const onService = (ev: Event) => {
+			const { entity, service, data } = (ev as CustomEvent).detail as { entity: string; service: string; data: Record<string, any> };
+			const cur = SNAPSHOT.entities[entity] && liveEntity(entity);
+			if (!cur) return;
+			const a = cur.attributes;
+			if (service === "toggle") setDemoEntity(entity, { state: cur.state === "on" ? "off" : "on" });
+			else if (service === "turn_on") setDemoEntity(entity, { state: "on", attributes: { ...a, ...(data.brightness_pct ? { brightness: Math.round(data.brightness_pct * 2.55) } : {}) } });
+			else if (service === "turn_off") setDemoEntity(entity, { state: "off" });
+			else if (service === "set_temperature") setDemoEntity(entity, { attributes: { ...a, temperature: data.temperature } });
+			else if (service === "set_cover_position") setDemoEntity(entity, { attributes: { ...a, current_position: data.position } });
+			else if (service === "open_cover" || service === "close_cover") setDemoEntity(entity, { state: service === "open_cover" ? "open" : "closed", attributes: { ...a, current_position: service === "open_cover" ? 100 : 0 } });
+			else if (service === "media_play_pause") setDemoEntity(entity, { state: cur.state === "playing" ? "paused" : "playing" });
+		};
+		window.addEventListener("casa:demo-service", onService);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener("casa:demo-service", onService);
+			endDemo();
+		};
+	}, []);
+}
