@@ -142,7 +142,6 @@ function Home() {
 			.catch(() => undefined) // 404 without voice
 			.then(() => api.reset())
 			.then(() => api.removeWidget().catch(() => undefined)) // 404 when web.dashboard is off
-			.then(() => toast("New conversation"))
 			.catch((err) => toast((err as Error).message));
 	};
 	// For what's merely shown on the empty screen: a failure (saving can be switched off) isn't worth a toast.
@@ -155,7 +154,6 @@ function Home() {
 		api.save(name, transcript.current).then(() => {
 			setNaming(undefined);
 			void syncSaves();
-			toast(`Saved “${name}”`);
 		});
 	const refreshSaves = () =>
 		api
@@ -176,7 +174,6 @@ function Home() {
 				setRestored(r.messages as UIMessage[]);
 				setThreadId(newId());
 				setMenu(undefined);
-				toast(`Loaded “${r.name}”`);
 			})
 			.catch((err) => toast((err as Error).message));
 	};
