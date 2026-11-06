@@ -3,7 +3,7 @@ import type { HomeAssistantConfig, TtsConfig } from "../config/schema.js";
 import { openAiApiKey } from "../util/api-key.js";
 import type { Speaker } from "./audio/devices.js";
 import { encodeWav } from "./audio/wav.js";
-import { primaryLanguage } from "./stt.js";
+import { primaryLanguage, regionalLanguage } from "./stt.js";
 import { WyomingClient } from "./wyoming/client.js";
 
 /** Speaks text. Implementations either synthesize audio for the speaker or drive their own output. */
@@ -101,7 +101,7 @@ export class HomeAssistantTts implements TextToSpeech {
 			body: JSON.stringify({
 				engine_id: this.cfg.entity,
 				message: text,
-				language: this.language,
+				language: regionalLanguage(this.language),
 				options: { preferred_format: "wav", ...(this.cfg.voice ? { voice: this.cfg.voice } : {}) },
 			}),
 			signal,

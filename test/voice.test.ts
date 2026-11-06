@@ -8,7 +8,7 @@ import type { Microphone, Speaker } from "../src/voice/audio/devices.js";
 import { decodeWav, encodeWav, toMono16k } from "../src/voice/audio/wav.js";
 import { describeAction, isAffirmative } from "../src/voice/i18n.js";
 import { VoicePipeline, type VoiceState } from "../src/voice/pipeline.js";
-import { WyomingStt } from "../src/voice/stt.js";
+import { regionalLanguage, WyomingStt } from "../src/voice/stt.js";
 import { cleanForSpeech, type TextToSpeech, WyomingTts } from "../src/voice/tts.js";
 import { UtteranceRecorder } from "../src/voice/vad.js";
 import type { WakeDetection, WakeWordDetector } from "../src/voice/wakeword/types.js";
@@ -52,6 +52,13 @@ describe("UtteranceRecorder", () => {
 });
 
 describe("speech helpers", () => {
+	it("expands bare language codes for Home Assistant", () => {
+		expect(regionalLanguage("it")).toBe("it-IT");
+		expect(regionalLanguage("en")).toBe("en-US");
+		expect(regionalLanguage("de-CH")).toBe("de-CH");
+		expect(regionalLanguage("it_IT")).toBe("it_IT");
+	});
+
 	it("cleans markdown for TTS", () => {
 		expect(cleanForSpeech("**Done!** The *kitchen* lights are off 💡 see [docs](http://x.y)")).toBe("Done! The kitchen lights are off see docs");
 	});

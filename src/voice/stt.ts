@@ -11,6 +11,13 @@ export interface SpeechToText {
 /** `it-IT` → `it`; most Whisper-style engines want ISO 639-1. */
 export const primaryLanguage = (lang: string) => lang.split(/[-_]/)[0].toLowerCase();
 
+/** `it` → `it-IT`: Home Assistant Cloud only accepts regional codes. Codes that already name a region pass through. */
+export function regionalLanguage(lang: string): string {
+	if (!/^[a-z]{2,3}$/i.test(lang)) return lang;
+	const { language, region } = new Intl.Locale(lang).maximize();
+	return region ? `${language}-${region}` : lang;
+}
+
 function pcmBuffer(audio: Int16Array): Buffer {
 	return Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength);
 }
@@ -84,7 +91,7 @@ export class HomeAssistantStt implements SpeechToText {
 			method: "POST",
 			headers: {
 				Authorization: `Bearer ${this.ha.token}`,
-				"X-Speech-Content": `format=wav; codec=pcm; sample_rate=16000; bit_rate=16; channel=1; language=${this.language}`,
+				"X-Speech-Content": `format=wav; codec=pcm; sample_rate=16000; bit_rate=16; channel=1; language=${regionalLanguage(this.language)}`,
 				"Content-Type": "application/octet-stream",
 			},
 			// HA's pipeline feeds STT providers raw PCM; the header above describes it.
