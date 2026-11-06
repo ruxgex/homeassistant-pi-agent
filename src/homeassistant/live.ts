@@ -126,6 +126,18 @@ export interface TodoItem {
 
 const MAX_CALENDAR_EVENTS = 60;
 
+/** Home Assistant gives an all-day event a bare date, which means midnight here, not in UTC as `Date.parse` reads it. */
+function eventTime(start: string): number {
+	const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(start);
+	return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).getTime() : Date.parse(start);
+}
+
+/** Soonest first, up to the limit; `truncated` says that later events were left out. */
+export function soonestEvents<E extends { start: string }>(events: readonly E[], max = MAX_CALENDAR_EVENTS): { events: E[]; truncated: boolean } {
+	const sorted = [...events].sort((a, b) => eventTime(a.start) - eventTime(b.start));
+	return { events: sorted.slice(0, max), truncated: sorted.length > max };
+}
+
 interface RegistryEntity {
 	entity_id: string;
 	area_id?: string | null;
@@ -335,9 +347,9 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 	}
 
 	/** Events of the calendars in scope from now until `days` ahead, soonest first. */
-	async calendarEvents(entityIds: string[], days: number, now = new Date()): Promise<CalendarEvent[]> {
+	async calendarEvents(entityIds: string[], days: number, now = new Date()): Promise<{ events: CalendarEvent[]; truncated: boolean }> {
 		const ids = entityIds.filter((id) => id.startsWith("calendar.") && this.inScope(id));
-		if (!ids.length) return [];
+		if (!ids.length) return { events: [], truncated: false };
 		const res = await this.ws.command<{ response?: Record<string, { events?: Omit<CalendarEvent, "calendar">[] }> }>({
 			type: "call_service",
 			domain: "calendar",
@@ -349,7 +361,7 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 		const events = ids.flatMap((calendar) =>
 			(res?.response?.[calendar]?.events ?? []).map(({ summary, start, end, location }) => ({ calendar, summary, start, end, ...(location ? { location } : {}) })),
 		);
-		return events.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, MAX_CALENDAR_EVENTS);
+		return soonestEvents(events);
 	}
 
 	/** The items of a to-do list in scope, in the list's own order. */

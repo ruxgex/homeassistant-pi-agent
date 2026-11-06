@@ -605,7 +605,7 @@ export class WebPanel {
 	private async calendar(url: URL) {
 		const ids = (url.searchParams.get("entities") ?? "").split(",").filter(Boolean).map((id) => this.shownEntity(id));
 		const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 31);
-		return { days, events: await this.dashboard!.live!.calendarEvents(ids, days) };
+		return { days, ...(await this.dashboard!.live!.calendarEvents(ids, days)) };
 	}
 
 	private async todo(url: URL) {

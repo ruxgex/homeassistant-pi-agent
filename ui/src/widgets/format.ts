@@ -214,6 +214,14 @@ export function dayLabel(date: Date, now = new Date()): string {
 	return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 }
 
+/** Completed tasks to keep in view: the latest few, and any ticked just now so they can be unticked. */
+export function visibleDone<T extends { uid?: string; summary: string; status: string }>(items: readonly T[], tickedHere: ReadonlySet<string>, max: number): T[] {
+	const done = items.filter((t) => t.status === "completed");
+	return done.filter((t, i) => i >= done.length - max || tickedHere.has(taskId(t)));
+}
+
+export const taskId = (t: { uid?: string; summary: string }) => t.uid ?? t.summary;
+
 export interface AgendaEntry<E> {
 	event: E;
 	/** "All day", "On now" for a timed event that began on an earlier day, or the start time. */

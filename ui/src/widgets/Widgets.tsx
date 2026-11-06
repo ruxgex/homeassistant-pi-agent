@@ -1,10 +1,11 @@
 import { type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, type CalendarEvent, type TodoItem } from "../api";
+import { api, type CalendarResult, type TodoItem } from "../api";
 import { isDaytime, useClockDay } from "../clock";
 import { type EntityState, setOptimistic, useEntities, useEntity, useLive, type Widget } from "../live";
 import { demoEvents, demoTasks } from "../demo";
+import { LoadGate } from "./load-gate";
 import { usePack } from "../themes/store";
-import { agenda, clamp01, dayLabel, fmtCountdown, fmtNumber, fmtState, haDuration, isOn, lightColor, normalise, num, parseHaDate, rangeFor, relTime, rgbToHex, shortName, timerProgress, UNAVAILABLE } from "./format";
+import { agenda, clamp01, dayLabel, fmtCountdown, fmtNumber, fmtState, haDuration, isOn, lightColor, normalise, num, parseHaDate, rangeFor, relTime, rgbToHex, shortName, timerProgress, UNAVAILABLE, taskId, visibleDone } from "./format";
 
 /** A theme's exit may never finish (an offscreen shader doesn't draw): the widget goes anyway. */
 const EXIT_LIMIT_MS = 1500;
@@ -813,21 +814,30 @@ function BarWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 function useRemote<T>(load: () => Promise<T>, key: string, demo?: () => T) {
 	const [value, setValue] = useState<T | undefined>(demo);
 	const [failed, setFailed] = useState(false);
-	// An older answer must not overwrite a newer one, or what someone just ticked.
-	const latest = useRef(0);
+	const gate = useRef(new LoadGate()).current;
 	const reload = () => {
 		if (demo) return;
-		const mine = ++latest.current;
+		const mine = gate.startLoad();
 		load()
 			.then((v) => {
-				if (mine !== latest.current) return;
+				if (!gate.isCurrent(mine)) return;
 				setValue(v);
 				setFailed(false);
 			})
 			.catch((err) => {
 				console.warn(err);
-				if (mine === latest.current) setFailed(true);
+				if (gate.isCurrent(mine)) setFailed(true);
 			});
+	};
+	/** Show a change at once, make it, then read the real state again. */
+	const change = async (optimistic: (current: T | undefined) => T, action: () => Promise<unknown>) => {
+		gate.startChange();
+		setValue(optimistic);
+		try {
+			await action();
+		} finally {
+			if (gate.endChange()) reload();
+		}
 	};
 	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed by what is loaded
 	useEffect(() => {
@@ -835,7 +845,7 @@ function useRemote<T>(load: () => Promise<T>, key: string, demo?: () => T) {
 		const timer = window.setInterval(reload, 5 * 60_000);
 		return () => clearInterval(timer);
 	}, [key]);
-	return { value, failed, reload, setValue };
+	return { value, failed, change };
 }
 
 /** The current time, updated every `every` ms; pass 0 when nothing depends on it. */
@@ -857,8 +867,8 @@ function CalendarWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const now = useNow(60_000);
 	// A calendar's state flips when an event starts or ends, which is a good moment to read it again.
 	const key = `${widget.entities.join(",")}|${days}|${states.map((s) => s?.state).join(",")}`;
-	const { value, failed } = useRemote<CalendarEvent[]>(() => api.calendar(widget.entities, days), key, demo ? demoEvents : undefined);
-	const groups = agenda(value ?? [], new Date(now));
+	const { value, failed } = useRemote<CalendarResult>(() => api.calendar(widget.entities, days), key, demo ? () => ({ events: demoEvents(), truncated: false }) : undefined);
+	const groups = agenda(value?.events ?? [], new Date(now));
 	const several = widget.entities.length > 1;
 	const nameOf = (id: string) => states[widget.entities.indexOf(id)]?.name ?? id;
 	const sub = several ? `${widget.entities.length} calendars` : widget.title ? states[0]?.name : undefined;
@@ -889,6 +899,7 @@ function CalendarWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 								})}
 							</section>
 						))}
+						{value.truncated ? <p className="agenda-more">{`There are more events than fit here: this list stops at ${groups.at(-1)?.day}.`}</p> : null}
 					</div>
 				)}
 			</div>
@@ -904,25 +915,30 @@ function TasksWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const id = widget.entities[0];
 	const s = useEntity(id);
 	// The list's state is its number of open tasks, so it changes when someone ticks one elsewhere.
-	const { value, failed, reload, setValue } = useRemote<TodoItem[]>(() => api.todo(id), `${id}|${s?.state}`, demo ? demoTasks : undefined);
+	const { value, failed, change } = useRemote<TodoItem[]>(() => api.todo(id), `${id}|${s?.state}`, demo ? demoTasks : undefined);
 	const [draft, setDraft] = useState("");
 	const items = value ?? [];
 	const open = items.filter((t) => t.status !== "completed");
-	const done = items.filter((t) => t.status === "completed").slice(0, MAX_DONE_SHOWN);
-	const tick = async (task: TodoItem) => {
+	const tickedHere = useRef(new Set<string>()).current;
+	const done = visibleDone(items, tickedHere, MAX_DONE_SHOWN);
+	const tick = (task: TodoItem) => {
 		const status = task.status === "completed" ? "needs_action" : "completed";
-		setValue(items.map((t) => (t === task ? { ...t, status } : t)));
-		await call(id, "update_item", { item: task.uid ?? task.summary, status }, demo);
-		reload();
+		if (status === "completed") tickedHere.add(taskId(task));
+		else tickedHere.delete(taskId(task));
+		void change(
+			(current) => (current ?? []).map((t) => (taskId(t) === taskId(task) ? { ...t, status } : t)),
+			() => call(id, "update_item", { item: taskId(task), status }, demo),
+		);
 	};
 	const add = async (e: FormEvent) => {
 		e.preventDefault();
 		const summary = draft.trim();
 		if (!summary) return;
 		setDraft("");
-		setValue([...items, { summary, status: "needs_action" }]);
-		await call(id, "add_item", { item: summary }, demo);
-		reload();
+		await change(
+			(current) => [...(current ?? []), { summary, status: "needs_action" }],
+			() => call(id, "add_item", { item: summary }, demo),
+		);
 	};
 	const today = new Date();
 	today.setHours(0, 0, 0, 0);
@@ -930,7 +946,7 @@ function TasksWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 		const due = t.due ? parseHaDate(t.due) : undefined;
 		const late = !!due && t.status !== "completed" && due < today;
 		return (
-			<li key={t.uid ?? t.summary}>
+			<li key={taskId(t)}>
 				<button type="button" className={`task${t.status === "completed" ? " done" : ""}`} role="checkbox" aria-checked={t.status === "completed"} onClick={() => tick(t)}>
 					<i className="task-box" aria-hidden="true" />
 					<span>{t.summary}</span>

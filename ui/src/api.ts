@@ -53,6 +53,12 @@ export interface CalendarEvent {
 	location?: string;
 }
 
+export interface CalendarResult {
+	events: CalendarEvent[];
+	/** Later events were left out: there were too many. */
+	truncated: boolean;
+}
+
 export interface TodoItem {
 	uid?: string;
 	summary: string;
@@ -66,7 +72,7 @@ export const api = {
 	service: (entity_id: string, service: string, data: Record<string, unknown> = {}) => postJson("/api/ha/service", { entity_id, service, data }),
 	history: (entities: string[], hours: number) =>
 		getJson<{ hours: number; series: Record<string, { t: number; v: number }[]> }>(`/api/ha/history?entities=${encodeURIComponent(entities.join(","))}&hours=${hours}`),
-	calendar: (entities: string[], days: number) => getJson<{ events: CalendarEvent[] }>(`/api/ha/calendar?entities=${encodeURIComponent(entities.join(","))}&days=${days}`).then((r) => r.events),
+	calendar: (entities: string[], days: number) => getJson<CalendarResult>(`/api/ha/calendar?entities=${encodeURIComponent(entities.join(","))}&days=${days}`),
 	todo: (entity: string) => getJson<{ items: TodoItem[] }>(`/api/ha/todo?entity=${encodeURIComponent(entity)}`).then((r) => r.items),
 	removeWidget: (id?: string) => postJson("/api/dashboard/remove", id ? { id } : {}),
 	/** Move a widget to a position (0-based) and/or give it another size. */

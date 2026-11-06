@@ -2,13 +2,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeAgent } from "../src/agent/home-agent.js";
 import { buildConfig } from "../src/config/load.js";
 import { normalizeWidget } from "../src/dashboard/schema.js";
 import { DashboardService } from "../src/dashboard/service.js";
 import { DashboardStore } from "../src/dashboard/store.js";
-import { HaLive } from "../src/homeassistant/live.js";
+import { dashboardTools } from "../src/dashboard/tools.js";
+import { HaLive, soonestEvents } from "../src/homeassistant/live.js";
 import { McpManager } from "../src/mcp/manager.js";
 import { applyPatch, pointer } from "../src/util/json-patch.js";
 import { setLogLevel } from "../src/util/log.js";
@@ -185,6 +186,81 @@ describe("timer widget", () => {
 	});
 });
 
+describe("editing a countdown", () => {
+	let dir: string;
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), "casa-countdown-"));
+	});
+	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+	const pasta = (props: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ widgets: [{ kind: "timer", id: "pasta", title: "Pasta", props, ...extra }] });
+
+	it("keeps it running unless told to start over", async () => {
+		const store = new DashboardStore(join(dir, "d.json"));
+		const tools = dashboardTools(store);
+		const tool = (name: string) => tools.find((t) => t.name === name)!;
+		const endsAt = () => store.value.widgets.find((w) => w.id === "pasta")!.props.endsAt as number;
+		let now = 1_000_000;
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+		try {
+			await tool("add_widgets").run(pasta({ seconds: 600 }));
+			const end = endsAt();
+			expect(end).toBe(1_000_000 + 600_000);
+
+			now += 420_000;
+			await tool("add_widgets").run(pasta({ seconds: 600 }, { title: "Spaghetti", size: "m" }));
+			expect(endsAt()).toBe(end);
+			expect(store.value.widgets[0].title).toBe("Spaghetti");
+			await tool("show_dashboard").run({ title: "Dinner", ...pasta({ seconds: 600 }) });
+			expect(endsAt()).toBe(end);
+
+			await tool("add_widgets").run(pasta({ seconds: 600, restart: true }));
+			expect(endsAt()).toBe(now + 600_000);
+			expect(store.value.widgets[0].props.restart).toBeUndefined();
+
+			const restarted = endsAt();
+			now += 1000;
+			await tool("add_widgets").run(pasta({ seconds: 300 }));
+			expect(endsAt()).toBe(now + 300_000);
+			expect(endsAt()).not.toBe(restarted);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+});
+
+describe("plot series", () => {
+	it("need labels of their own", () => {
+		const points = [
+			{ x: 1, y: 1 },
+			{ x: 2, y: 2 },
+		];
+		const long = "x".repeat(50);
+		const plot = (a: string, b: string) => normalizeWidget({ kind: "plot", props: { assumptions: "a guess", series: [{ label: a, points }, { label: b, points }] } }).problems;
+		expect(plot("Car", "Car")[0]).toMatch(/already used/);
+		expect(plot(long, `${long}y`)[0]).toMatch(/already used/);
+		expect(plot("Now", "Tonight")).toEqual([]);
+	});
+});
+
+describe("calendar order", () => {
+	it("puts an all-day event at the start of its own day, here", () => {
+		const local = (...args: [number, number, number, number, number]) => new Date(...args).toISOString();
+		const events = [
+			{ start: local(2030, 0, 2, 0, 30), summary: "just after midnight" },
+			{ start: "2030-01-02", summary: "all day" },
+			{ start: local(2030, 0, 1, 23, 30), summary: "the night before" },
+		];
+		expect(soonestEvents(events).events.map((e) => e.summary)).toEqual(["the night before", "all day", "just after midnight"]);
+	});
+
+	it("says when later events were left out", () => {
+		const events = [{ start: "2030-01-03" }, { start: "2030-01-01" }, { start: "2030-01-02" }];
+		expect(soonestEvents(events, 2)).toEqual({ events: [{ start: "2030-01-01" }, { start: "2030-01-02" }], truncated: true });
+		expect(soonestEvents(events, 3).truncated).toBe(false);
+	});
+});
+
 describe("calendar and tasks widgets", () => {
 	it("need the right entities", () => {
 		expect(normalizeWidget({ kind: "calendar", entities: ["calendar.family"], props: { days: 14 } }).problems).toEqual([]);
@@ -218,10 +294,13 @@ describe("Home Assistant live", () => {
 		const live = new HaLive(ha.url, HA_TOKEN);
 		try {
 			await live.start();
-			expect(await live.calendarEvents(["calendar.family", "sensor.secret", "todo.shopping"], 7)).toEqual([
-				{ calendar: "calendar.family", summary: "Holiday", start: "2030-01-01", end: "2030-01-02" },
-				{ calendar: "calendar.family", summary: "Dentist", start: "2030-01-02T09:00:00+00:00", end: "2030-01-02T09:30:00+00:00", location: "Main St" },
-			]);
+			expect(await live.calendarEvents(["calendar.family", "sensor.secret", "todo.shopping"], 7)).toEqual({
+				events: [
+					{ calendar: "calendar.family", summary: "Holiday", start: "2030-01-01", end: "2030-01-02" },
+					{ calendar: "calendar.family", summary: "Dentist", start: "2030-01-02T09:00:00+00:00", end: "2030-01-02T09:30:00+00:00", location: "Main St" },
+				],
+				truncated: false,
+			});
 			expect(ha.serviceCalls.at(-1)).toMatchObject({ domain: "calendar", service: "get_events", target: { entity_id: ["calendar.family"] } });
 			expect(await live.todoItems("todo.shopping")).toEqual([
 				{ uid: "1", summary: "Milk", status: "needs_action", due: "2030-01-02" },
@@ -413,6 +492,7 @@ describe("generative dashboard over AG-UI", () => {
 			const cal = await (await fetch(`${h.base}/api/ha/calendar?entities=calendar.family&days=999`)).json();
 			expect(cal.days).toBe(31);
 			expect(cal.events.map((e: { summary: string }) => e.summary)).toEqual(["Holiday", "Dentist"]);
+			expect(cal.truncated).toBe(false);
 			const todo = await (await fetch(`${h.base}/api/ha/todo?entity=todo.shopping`)).json();
 			expect(todo.items.map((i: { summary: string }) => i.summary)).toEqual(["Milk", "Eggs"]);
 			h.dashboard.store.remove(["cal", "shop"]);

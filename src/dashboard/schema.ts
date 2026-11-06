@@ -58,7 +58,7 @@ export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
 		optional: true,
 		size: "s",
 		about:
-			"A countdown. Give a Home Assistant timer entity, which people can start, pause and cancel, or props.seconds (1 to 86400) for a one-off countdown that starts now and has no controls; to restart it, send the widget again with the same id.",
+			"A countdown. Give a Home Assistant timer entity, which people can start, pause and cancel, or props.seconds (1 to 86400) for a one-off countdown that starts now and has no controls; sending it again with the same id and seconds keeps it running, so you can rename or resize it; to start it over, add props.restart: true.",
 	},
 };
 
@@ -158,8 +158,9 @@ function normalizePlot(props: Record<string, unknown>, problems: string[]): Reco
 	const series: PlotSeries[] = [];
 	for (const [i, raw] of input.entries()) {
 		const s = (raw ?? {}) as { label?: unknown; kind?: unknown; points?: unknown };
-		const name = typeof s.label === "string" && s.label.trim() ? s.label.trim().slice(0, 40) : "";
+		const name = trimmed(s.label, 40) ?? "";
 		if (!name) problems.push(`series ${i + 1} needs a label`);
+		else if (series.some((other) => other.label === name)) problems.push(`series ${i + 1}: the label "${name}" is already used`);
 		// Anything not said to be real is shown as a simulation, never as fact.
 		const kind = s.kind === undefined ? "simulated" : (s.kind as PlotSeriesKind);
 		if (!PLOT_SERIES_KINDS.includes(kind)) problems.push(`series ${i + 1}: kind must be ${PLOT_SERIES_KINDS.join(", ")}`);
@@ -178,7 +179,7 @@ function normalizePlot(props: Record<string, unknown>, problems: string[]): Reco
 		series.push({ label: name, kind, points: points.sort((a, b) => a[0] - b[0]) });
 	}
 	if (axes.size > 1) problems.push("plot: x must be a time on every series or a number on every series");
-	const assumptions = typeof props.assumptions === "string" ? props.assumptions.trim().slice(0, 300) : "";
+	const assumptions = trimmed(props.assumptions, 300);
 	if (!assumptions && series.some((s) => s.kind !== "actual")) problems.push("plot needs props.assumptions: one short line saying what the numbers assume");
 	const unit = trimmed(props.unit, 12);
 	const xLabel = trimmed(props.xLabel, 30);

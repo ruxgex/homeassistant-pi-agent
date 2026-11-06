@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agenda, dayLabel, fmtCountdown, parseDuration, parseHaDate, timerProgress } from "../ui/src/widgets/format";
+import { LoadGate } from "../ui/src/widgets/load-gate";
+import { agenda, dayLabel, fmtCountdown, parseDuration, parseHaDate, timerProgress, visibleDone } from "../ui/src/widgets/format";
 import type { EntityState } from "../ui/src/live";
 
 const timer = (state: string, attributes: Record<string, unknown>) => ({ entity_id: "timer.t", state, name: "T", attributes, last_changed: "" }) as EntityState;
@@ -64,5 +65,55 @@ describe("agenda", () => {
 		]);
 		expect(groups[0].entries.map((x) => x.when).slice(0, 2)).toEqual(["All day", "On now"]);
 		expect(groups[1].entries[0].when).toBe("All day");
+	});
+});
+
+describe("to-do lists", () => {
+	const task = (summary: string, status = "completed") => ({ summary, status });
+
+	it("keeps the latest completed tasks, wherever the list keeps them", () => {
+		const items = [task("old 1"), task("old 2"), task("old 3"), task("open", "needs_action"), task("new")];
+		expect(visibleDone(items, new Set(), 2).map((t) => t.summary)).toEqual(["old 3", "new"]);
+	});
+
+	it("keeps a task ticked here in view, so it can be unticked", () => {
+		const items = [task("just ticked"), task("a"), task("b")];
+		expect(visibleDone(items, new Set(["just ticked"]), 2).map((t) => t.summary)).toEqual(["just ticked", "a", "b"]);
+	});
+
+	it("prefers the uid to tell tasks with the same name apart", () => {
+		const items = [{ uid: "1", ...task("milk") }, { uid: "2", ...task("milk") }, { uid: "3", ...task("eggs") }];
+		expect(visibleDone(items, new Set(["1"]), 1).map((t) => t.uid)).toEqual(["1", "3"]);
+	});
+});
+
+describe("LoadGate", () => {
+	it("drops an older load's answer", () => {
+		const gate = new LoadGate();
+		const first = gate.startLoad();
+		const second = gate.startLoad();
+		expect(gate.isCurrent(first)).toBe(false);
+		expect(gate.isCurrent(second)).toBe(true);
+	});
+
+	it("drops a load started before a change, or during one", () => {
+		const gate = new LoadGate();
+		const before = gate.startLoad();
+		gate.startChange();
+		expect(gate.isCurrent(before)).toBe(false);
+		const during = gate.startLoad();
+		expect(gate.isCurrent(during)).toBe(false);
+		expect(gate.endChange()).toBe(true);
+		expect(gate.isCurrent(during)).toBe(true);
+		const after = gate.startLoad();
+		expect(gate.isCurrent(after)).toBe(true);
+	});
+
+	it("reads again only after the last of several changes", () => {
+		const gate = new LoadGate();
+		gate.startChange();
+		gate.startChange();
+		expect(gate.endChange()).toBe(false);
+		expect(gate.endChange()).toBe(true);
 	});
 });

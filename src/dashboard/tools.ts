@@ -57,6 +57,14 @@ function summary(widgets: Widget[]): string {
 	return widgets.map((w) => `${w.id} (${w.kind}${w.entities.length ? `: ${w.entities.join(", ")}` : ""})`).join("; ");
 }
 
+/** Sending a running countdown again is how Claude edits it, so that alone doesn't start it over. */
+function keepCountdown(widget: Widget, input: WidgetInput, current: readonly Widget[]): Widget {
+	if (widget.kind !== "timer" || widget.entities.length || input.props?.restart === true) return widget;
+	const running = current.find((w) => w.id === widget.id && w.kind === "timer" && !w.entities.length);
+	if (!running || running.props.seconds !== widget.props.seconds) return widget;
+	return { ...widget, props: { ...widget.props, endsAt: running.props.endsAt } };
+}
+
 /** The casa_ui tools: Claude composes the dashboard with these. */
 export function dashboardTools(store: DashboardStore, live?: HaLive): LocalTool[] {
 	const normalizeAll = (inputs: WidgetInput[], taken: Set<string>) => {
@@ -65,7 +73,7 @@ export function dashboardTools(store: DashboardStore, live?: HaLive): LocalTool[
 		for (const [i, input] of inputs.entries()) {
 			const r = normalizeWidget(input, live?.connected ? live : undefined, taken);
 			if (r.widget) {
-				ok.push(r.widget);
+				ok.push(keepCountdown(r.widget, input, store.value.widgets));
 				taken.add(r.widget.id);
 			} else problems.push(`widget ${i + 1} (${input.title ?? input.kind}): ${r.problems.join("; ")}`);
 		}
