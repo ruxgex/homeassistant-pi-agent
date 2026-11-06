@@ -8,7 +8,7 @@ import type { Microphone, Speaker } from "../src/voice/audio/devices.js";
 import { decodeWav, encodeWav, toMono16k } from "../src/voice/audio/wav.js";
 import { describeAction, isAffirmative } from "../src/voice/i18n.js";
 import { VoicePipeline, type VoiceState } from "../src/voice/pipeline.js";
-import { regionalLanguage, WyomingStt } from "../src/voice/stt.js";
+import { HomeAssistantLanguage, regionalLanguage, WyomingStt } from "../src/voice/stt.js";
 import { cleanForSpeech, type TextToSpeech, WyomingTts } from "../src/voice/tts.js";
 import { UtteranceRecorder } from "../src/voice/vad.js";
 import type { WakeDetection, WakeWordDetector } from "../src/voice/wakeword/types.js";
@@ -57,6 +57,43 @@ describe("speech helpers", () => {
 		expect(regionalLanguage("en")).toBe("en-US");
 		expect(regionalLanguage("de-CH")).toBe("de-CH");
 		expect(regionalLanguage("it_IT")).toBe("it_IT");
+	});
+
+	it("uses whichever language form Home Assistant's engine accepts, and remembers it", async () => {
+		const engine = (accepts: string, refusal = 415) => {
+			const sent: string[] = [];
+			return { sent, request: async (language: string) => (sent.push(language), new Response("{}", { status: language === accepts ? 200 : refusal })) };
+		};
+
+		// Wyoming's faster-whisper lists bare codes, so it never sees a regional one.
+		const bare = engine("it");
+		const forBare = new HomeAssistantLanguage("it");
+		expect((await forBare.send(bare.request)).ok).toBe(true);
+		expect(bare.sent).toEqual(["it"]);
+
+		// Home Assistant Cloud refuses the bare code once.
+		const cloud = engine("it-IT");
+		const forCloud = new HomeAssistantLanguage("it");
+		expect((await forCloud.send(cloud.request)).ok).toBe(true);
+		expect((await forCloud.send(cloud.request)).ok).toBe(true);
+		expect(cloud.sent).toEqual(["it", "it-IT", "it-IT"]);
+
+		// TTS refuses with a 400.
+		const tts = engine("en-US", 400);
+		expect((await new HomeAssistantLanguage("en").send(tts.request)).ok).toBe(true);
+
+		// Other failures aren't about the language.
+		const down = engine("none", 500);
+		expect((await new HomeAssistantLanguage("it").send(down.request)).status).toBe(500);
+		expect(down.sent).toEqual(["it"]);
+
+		// Nothing else to try, and the answer that comes back is the engine's.
+		const neither = engine("none");
+		const forNeither = new HomeAssistantLanguage("it");
+		expect((await forNeither.send(neither.request)).status).toBe(415);
+		expect(neither.sent).toEqual(["it", "it-IT"]);
+		await forNeither.send(neither.request);
+		expect(neither.sent).toEqual(["it", "it-IT", "it", "it-IT"]);
 	});
 
 	it("cleans markdown for TTS", () => {
