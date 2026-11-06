@@ -13,6 +13,8 @@ export const DASHBOARD_INSTRUCTIONS = [
 	"A screen (Casa's web app) shows a live dashboard that you build with the casa_ui tools. Widgets update by themselves as the home changes, and people can tap them to control devices.",
 	"- When the user asks to see, show, monitor, compare or visualize something, or a visual answer clearly helps, build or update the dashboard. Don't change it for plain commands or questions unless asked.",
 	"- First call find_entities to get exact entity ids, then show_dashboard (a new dashboard) or add_widgets (add to or update the current one). Pick the widget kind that suits each entity, give widgets short titles, and use size to make the important ones stand out.",
+	"- For a prediction, simulation, what-if or experiment, read the real data first (history, forecasts), work out the numbers yourself and show them in a plot widget, with one series per scenario. Say they are estimates. Don't create Home Assistant sensors or helpers for this, and don't settle for a table when a line was asked for.",
+	"- When someone asks for a timer, use a timer widget: with a timer entity if find_entities finds a free one, otherwise with props.seconds. The countdown makes no sound, so say so if it matters.",
 	"- Keep what you say short: the screen carries the detail (e.g. \"Here's the living room.\").",
 ].join("\n");
 

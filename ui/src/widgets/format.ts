@@ -163,3 +163,74 @@ export function relTime(iso: string | undefined): string {
 	if (s < 86400) return `${Math.round(s / 3600)} h ago`;
 	return `${Math.round(s / 86400)} d ago`;
 }
+
+/** Home Assistant's "H:MM:SS" (or "1 day, H:MM:SS", for a timer of a day or more) in milliseconds. */
+export function parseDuration(text: unknown): number {
+	const m = typeof text === "string" ? /^(?:(\d+) days?, )?(\d+):(\d\d):(\d\d)/.exec(text) : null;
+	if (!m) return 0;
+	return ((Number(m[1] ?? 0) * 24 + Number(m[2])) * 3600 + Number(m[3]) * 60 + Number(m[4])) * 1000;
+}
+
+/** Milliseconds as Home Assistant's "H:MM:SS", rounded up to a second. */
+export function haDuration(ms: number): string {
+	const total = Math.ceil(Math.max(ms, 0) / 1000);
+	return `${Math.floor(total / 3600)}:${String(Math.floor((total % 3600) / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Time left as "1:05:09" or "5:09", in whole seconds rounded up, so it reads 0:00 only at the end. */
+export function fmtCountdown(ms: number): string {
+	const total = Math.ceil(Math.max(ms, 0) / 1000);
+	const h = Math.floor(total / 3600);
+	const m = Math.floor((total % 3600) / 60);
+	const s = String(total % 60).padStart(2, "0");
+	return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+/** A Home Assistant timer at `now`: how long is left of how long, and whether it is counting. */
+export function timerProgress(s: EntityState | undefined, now: number): { left: number; total: number; state: string } {
+	const a = s?.attributes ?? {};
+	const total = parseDuration(a.duration);
+	const state = s?.state ?? "unknown";
+	if (state === "active") {
+		const end = typeof a.finishes_at === "string" ? Date.parse(a.finishes_at) : Number.NaN;
+		return { left: Math.max(Number.isFinite(end) ? end - now : parseDuration(a.remaining), 0), total, state };
+	}
+	return { left: state === "paused" ? parseDuration(a.remaining) : total, total, state };
+}
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+/** A Home Assistant date or date-time. A bare date is local midnight (Date.parse would make it UTC). */
+export function parseHaDate(text: string): Date {
+	const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+	return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(text);
+}
+
+/** "Today", "Tomorrow", otherwise a short date. */
+export function dayLabel(date: Date, now = new Date()): string {
+	const days = Math.round((startOfDay(date).getTime() - startOfDay(now).getTime()) / 86_400_000);
+	if (days === 0) return "Today";
+	if (days === 1) return "Tomorrow";
+	return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
+
+export interface AgendaEntry<E> {
+	event: E;
+	/** "All day", "On now" for a timed event that began on an earlier day, or the start time. */
+	when: string;
+}
+
+/** Events that haven't ended, by day. Something that began earlier shows under today, not in the past. */
+export function agenda<E extends { start: string; end: string }>(events: readonly E[], now = new Date()): { day: string; entries: AgendaEntry<E>[] }[] {
+	const days = new Map<string, AgendaEntry<E>[]>();
+	const today = startOfDay(now);
+	for (const event of events) {
+		if (parseHaDate(event.end) <= now) continue;
+		const start = parseHaDate(event.start);
+		const allDay = !event.start.includes("T");
+		const when = allDay ? "All day" : start < today ? "On now" : start.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+		const day = dayLabel(start < today ? today : start, now);
+		days.set(day, [...(days.get(day) ?? []), { event, when }]);
+	}
+	return [...days].map(([day, entries]) => ({ day, entries }));
+}

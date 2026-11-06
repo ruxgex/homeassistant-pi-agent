@@ -377,6 +377,10 @@ export class WebPanel {
 				return this.agui.run(await this.readJson(req), req, res);
 			case "GET /api/ha/history":
 				return this.json(res, 200, await this.history(url));
+			case "GET /api/ha/calendar":
+				return this.json(res, 200, await this.calendar(url));
+			case "GET /api/ha/todo":
+				return this.json(res, 200, await this.todo(url));
 			case "POST /api/ha/service":
 				return this.callService(req, res);
 			case "POST /api/dashboard/remove": {
@@ -596,6 +600,17 @@ export class WebPanel {
 		const ids = (url.searchParams.get("entities") ?? "").split(",").filter(Boolean).map((id) => this.shownEntity(id));
 		const hours = Math.min(Math.max(Number(url.searchParams.get("hours")) || 24, 1), 24 * 7);
 		return { hours, series: await this.dashboard!.live!.history(ids, hours) };
+	}
+
+	private async calendar(url: URL) {
+		const ids = (url.searchParams.get("entities") ?? "").split(",").filter(Boolean).map((id) => this.shownEntity(id));
+		const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 31);
+		return { days, events: await this.dashboard!.live!.calendarEvents(ids, days) };
+	}
+
+	private async todo(url: URL) {
+		const id = this.shownEntity(url.searchParams.get("entity"));
+		return { items: await this.dashboard!.live!.todoItems(id) };
 	}
 
 	/** A tap on a dashboard control: one service call on one shown entity, from a fixed allow-list. */

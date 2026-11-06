@@ -98,6 +98,103 @@ describe("widgets", () => {
 	});
 });
 
+describe("plot widget", () => {
+	const line = (over: Record<string, unknown> = {}) => ({ label: "Charge now", points: [{ x: "2026-11-06T12:00:00+01:00", y: 40 }, { x: "2026-11-06T13:00:00+01:00", y: 50 }], ...over });
+	const plot = (props: Record<string, unknown>) => normalizeWidget({ kind: "plot", title: "Car", props });
+
+	it("stores times as numbers, sorts points and treats unlabelled data as a simulation", () => {
+		const { widget, problems } = plot({
+			unit: "%",
+			assumptions: "7 kW charger",
+			series: [line({ points: [{ x: "2026-11-06T13:00:00+01:00", y: 50 }, { x: "2026-11-06T12:00:00+01:00", y: 40 }] })],
+		});
+		expect(problems).toEqual([]);
+		expect(widget).toMatchObject({ kind: "plot", size: "l", entities: [], props: { xType: "time", unit: "%", assumptions: "7 kW charger" } });
+		expect(widget?.props.series).toEqual([
+			{ label: "Charge now", kind: "simulated", points: [[Date.parse("2026-11-06T12:00:00+01:00"), 40], [Date.parse("2026-11-06T13:00:00+01:00"), 50]] },
+		]);
+		expect(widget?.props.computedAt).toEqual(expect.any(Number));
+	});
+
+	it("takes a number axis, and real data needs no assumptions", () => {
+		const { widget } = plot({ xLabel: "Battery kWh", series: [{ label: "Saving", kind: "actual", points: [{ x: 5, y: 1 }, { x: 10, y: 2 }] }] });
+		expect(widget?.props).toMatchObject({ xType: "number", xLabel: "Battery kWh" });
+	});
+
+	it("explains what to fix", () => {
+		const assumptions = "x";
+		expect(plot({}).problems[0]).toMatch(/props.series/);
+		expect(plot({ series: [line()] }).problems[0]).toMatch(/assumptions/);
+		expect(plot({ assumptions, series: [line({ label: "" })] }).problems[0]).toMatch(/label/);
+		expect(plot({ assumptions, series: [line({ kind: "guess" })] }).problems[0]).toMatch(/kind must be/);
+		expect(plot({ assumptions, series: [line({ points: [{ x: 1, y: 2 }] })] }).problems[0]).toMatch(/2 to 200 points/);
+		expect(plot({ assumptions, series: [line({ points: [{ x: "soon", y: 2 }, { x: 2, y: 3 }] })] }).problems[0]).toMatch(/every point/);
+		expect(plot({ assumptions, series: [line(), line({ label: "B", points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] })] }).problems[0]).toMatch(/time on every series or a number/);
+		expect(plot({ assumptions, series: [line(), line(), line(), line(), line()] }).problems[0]).toMatch(/at most 4/);
+		expect(normalizeWidget({ kind: "plot", entities: ["sensor.t"], props: { assumptions, series: [line()] } }).problems[0]).toMatch(/no entities/);
+	});
+});
+
+describe("bar widget", () => {
+	const bars = (props: Record<string, unknown>, entities?: string[]) => normalizeWidget({ kind: "bar", title: "Energy", entities, props });
+	const two = [
+		{ label: "Mon", value: 12 },
+		{ label: "Tue", value: 9.5 },
+	];
+
+	it("keeps amounts Claude supplies, marked simulated unless said otherwise", () => {
+		const { widget, problems } = bars({ bars: two, unit: "kWh", assumptions: "Same weather as last week" });
+		expect(problems).toEqual([]);
+		expect(widget).toMatchObject({ size: "m", entities: [], props: { bars: two, unit: "kWh", source: "simulated", assumptions: "Same weather as last week" } });
+		expect(bars({ bars: two, source: "actual" }).problems).toEqual([]);
+	});
+
+	it("explains what is wrong", () => {
+		expect(bars({}).problems[0]).toMatch(/2 to 8 entities or props.bars/);
+		expect(bars({ bars: two.slice(0, 1), source: "actual" }).problems[0]).toMatch(/2 to 24 bars/);
+		expect(bars({ bars: two }).problems[0]).toMatch(/assumptions/);
+		expect(bars({ bars: two, source: "guess", assumptions: "x" }).problems[0]).toMatch(/source must be/);
+		expect(bars({ bars: [two[0], two[0]], source: "actual" }).problems[0]).toMatch(/must be different/);
+		expect(bars({ bars: [two[0], { label: "Tue", value: "lots" }], source: "actual" }).problems[0]).toMatch(/bar 2 needs/);
+		expect(bars({}, ["sensor.a"]).problems[0]).toMatch(/at least 2 entities/);
+		expect(bars({ bars: two }, ["sensor.a", "sensor.b"]).problems[0]).toMatch(/not both/);
+	});
+
+	it("takes live entities only when they share a unit", () => {
+		const lookup = (units: Record<string, string>) => ({ get: (id: string) => ({ state: "1", unit: units[id] }) });
+		const ids = ["sensor.a", "sensor.b"];
+		expect(normalizeWidget({ kind: "bar", entities: ids }, lookup({ "sensor.a": "kWh", "sensor.b": "kWh" })).problems).toEqual([]);
+		expect(normalizeWidget({ kind: "bar", entities: ids }, lookup({ "sensor.a": "kWh", "sensor.b": "W" })).problems[0]).toMatch(/share one unit, got kWh, W/);
+	});
+});
+
+describe("timer widget", () => {
+	it("fixes the end of a one-off countdown, so every screen agrees", () => {
+		const before = Date.now();
+		const { widget } = normalizeWidget({ kind: "timer", title: "Pasta", props: { seconds: 600 } });
+		expect(widget).toMatchObject({ size: "s", entities: [], props: { seconds: 600 } });
+		expect(widget!.props.endsAt).toBeGreaterThanOrEqual(before + 600_000);
+	});
+
+	it("takes an entity or seconds", () => {
+		expect(normalizeWidget({ kind: "timer", entities: ["timer.pasta"] }).problems).toEqual([]);
+		expect(normalizeWidget({ kind: "timer" }).problems[0]).toMatch(/props.seconds from 1/);
+		expect(normalizeWidget({ kind: "timer", props: { seconds: 0 } }).problems[0]).toMatch(/props.seconds from 1/);
+		expect(normalizeWidget({ kind: "timer", entities: ["timer.pasta"], props: { seconds: 60 } }).problems[0]).toMatch(/not both/);
+		expect(normalizeWidget({ kind: "timer", entities: ["sensor.a"] }).problems[0]).toMatch(/needs timer entities/);
+	});
+});
+
+describe("calendar and tasks widgets", () => {
+	it("need the right entities", () => {
+		expect(normalizeWidget({ kind: "calendar", entities: ["calendar.family"], props: { days: 14 } }).problems).toEqual([]);
+		expect(normalizeWidget({ kind: "calendar" }).problems[0]).toMatch(/at least one entity/);
+		expect(normalizeWidget({ kind: "calendar", entities: ["calendar.family"], props: { days: 90 } }).problems[0]).toMatch(/days must be/);
+		expect(normalizeWidget({ kind: "tasks", entities: ["todo.shopping"] }).problems).toEqual([]);
+		expect(normalizeWidget({ kind: "tasks", entities: ["todo.a", "todo.b"] }).problems[0]).toMatch(/at most 1/);
+	});
+});
+
 describe("Home Assistant live", () => {
 	it("loads states and areas, keeps only entities exposed to Assist, and follows changes", async () => {
 		const live = new HaLive(ha.url, HA_TOKEN);
@@ -112,6 +209,42 @@ describe("Home Assistant live", () => {
 			expect(await changed).toEqual(["light.living_room_lamp", "on"]);
 			ha.setState("light.living_room_lamp", "off");
 			expect((await live.history(["sensor.living_temperature", "sensor.secret"], 4))["sensor.living_temperature"].map((p) => p.v)).toEqual([20, 20.5, 21, 21.5]);
+		} finally {
+			live.close();
+		}
+	});
+
+	it("reads calendars and to-do lists in scope, without their private details", async () => {
+		const live = new HaLive(ha.url, HA_TOKEN);
+		try {
+			await live.start();
+			expect(await live.calendarEvents(["calendar.family", "sensor.secret", "todo.shopping"], 7)).toEqual([
+				{ calendar: "calendar.family", summary: "Holiday", start: "2030-01-01", end: "2030-01-02" },
+				{ calendar: "calendar.family", summary: "Dentist", start: "2030-01-02T09:00:00+00:00", end: "2030-01-02T09:30:00+00:00", location: "Main St" },
+			]);
+			expect(ha.serviceCalls.at(-1)).toMatchObject({ domain: "calendar", service: "get_events", target: { entity_id: ["calendar.family"] } });
+			expect(await live.todoItems("todo.shopping")).toEqual([
+				{ uid: "1", summary: "Milk", status: "needs_action", due: "2030-01-02" },
+				{ uid: "2", summary: "Eggs", status: "completed" },
+			]);
+			expect(await live.todoItems("sensor.secret")).toEqual([]);
+			// The widget counts down from these.
+			expect(live.get("timer.pasta")?.attributes).toMatchObject({ duration: "0:10:00", remaining: "0:10:00", finishes_at: "2030-01-01T10:10:00+00:00" });
+		} finally {
+			live.close();
+		}
+	});
+
+	it("lets the dashboard run timers and tick off tasks, but nothing else on them", async () => {
+		const live = new HaLive(ha.url, HA_TOKEN);
+		try {
+			await live.start();
+			await live.callService("timer.pasta", "pause");
+			expect(ha.serviceCalls.at(-1)).toMatchObject({ domain: "timer", service: "pause" });
+			await live.callService("todo.shopping", "update_item", { item: "1", status: "completed", rename: "x" });
+			expect(ha.serviceCalls.at(-1)).toMatchObject({ domain: "todo", service: "update_item", data: { item: "1", status: "completed" } });
+			await expect(live.callService("todo.shopping", "remove_item", { item: "1" })).rejects.toThrow(/can't be used from the dashboard/);
+			await expect(live.callService("timer.pasta", "change", { duration: "1:00:00" })).rejects.toThrow(/can't be used from the dashboard/);
 		} finally {
 			live.close();
 		}
@@ -268,6 +401,21 @@ describe("generative dashboard over AG-UI", () => {
 			const hist = await (await fetch(`${h.base}/api/ha/history?entities=sensor.living_temperature&hours=4`)).json();
 			expect(hist.series["sensor.living_temperature"]).toHaveLength(4);
 			expect((await fetch(`${h.base}/api/ha/history?entities=sensor.secret`)).status).toBe(403);
+
+			// Calendars and to-do lists are readable only once they are on the dashboard.
+			expect((await fetch(`${h.base}/api/ha/calendar?entities=calendar.family`)).status).toBe(403);
+			expect((await fetch(`${h.base}/api/ha/todo?entity=todo.shopping`)).status).toBe(403);
+			expect((await fetch(`${h.base}/api/ha/todo`)).status).toBe(403);
+			h.dashboard.store.upsert([
+				normalizeWidget({ kind: "calendar", id: "cal", entities: ["calendar.family"] }).widget!,
+				normalizeWidget({ kind: "tasks", id: "shop", entities: ["todo.shopping"] }).widget!,
+			]);
+			const cal = await (await fetch(`${h.base}/api/ha/calendar?entities=calendar.family&days=999`)).json();
+			expect(cal.days).toBe(31);
+			expect(cal.events.map((e: { summary: string }) => e.summary)).toEqual(["Holiday", "Dentist"]);
+			const todo = await (await fetch(`${h.base}/api/ha/todo?entity=todo.shopping`)).json();
+			expect(todo.items.map((i: { summary: string }) => i.summary)).toEqual(["Milk", "Eggs"]);
+			h.dashboard.store.remove(["cal", "shop"]);
 
 			// Rearranging it by hand: moving and resizing widgets.
 			expect((await h.post("/api/dashboard/layout", { id: "kitchen", index: 1 })).status).toBe(200);

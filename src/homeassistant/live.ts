@@ -67,6 +67,10 @@ const KEEP_ATTRIBUTES = new Set([
 	// sun.sun: where the sun is, for the web app's sky when the home's location is unknown.
 	"elevation",
 	"azimuth",
+	// timer: the widget counts down from these by itself.
+	"duration",
+	"remaining",
+	"finishes_at",
 ]);
 
 export type EntityScope = "exposed" | "all";
@@ -92,6 +96,8 @@ export const DASHBOARD_SERVICES: Record<string, Record<string, string[]>> = {
 	},
 	scene: { turn_on: [] },
 	vacuum: { start: [], pause: [], return_to_base: [] },
+	timer: { start: [], pause: [], cancel: [] },
+	todo: { add_item: ["item"], update_item: ["item", "status"] },
 };
 
 /** Device classes of covers that open the home to the outside: never operated from a dashboard tap. */
@@ -101,6 +107,24 @@ export interface HistoryPoint {
 	t: number;
 	v: number;
 }
+
+/** A calendar event for the web app. `start` and `end` are Home Assistant's: a date for an all-day event, else a date-time. */
+export interface CalendarEvent {
+	calendar: string;
+	summary: string;
+	start: string;
+	end: string;
+	location?: string;
+}
+
+export interface TodoItem {
+	uid?: string;
+	summary: string;
+	status: string;
+	due?: string;
+}
+
+const MAX_CALENDAR_EVENTS = 60;
 
 interface RegistryEntity {
 	entity_id: string;
@@ -308,6 +332,31 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 			out[id] = downsample(raw, points);
 		}
 		return out;
+	}
+
+	/** Events of the calendars in scope from now until `days` ahead, soonest first. */
+	async calendarEvents(entityIds: string[], days: number, now = new Date()): Promise<CalendarEvent[]> {
+		const ids = entityIds.filter((id) => id.startsWith("calendar.") && this.inScope(id));
+		if (!ids.length) return [];
+		const res = await this.ws.command<{ response?: Record<string, { events?: Omit<CalendarEvent, "calendar">[] }> }>({
+			type: "call_service",
+			domain: "calendar",
+			service: "get_events",
+			service_data: { start_date_time: now.toISOString(), end_date_time: new Date(now.getTime() + days * 86_400_000).toISOString() },
+			target: { entity_id: ids },
+			return_response: true,
+		});
+		const events = ids.flatMap((calendar) =>
+			(res?.response?.[calendar]?.events ?? []).map(({ summary, start, end, location }) => ({ calendar, summary, start, end, ...(location ? { location } : {}) })),
+		);
+		return events.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, MAX_CALENDAR_EVENTS);
+	}
+
+	/** The items of a to-do list in scope, in the list's own order. */
+	async todoItems(entityId: string): Promise<TodoItem[]> {
+		if (!entityId.startsWith("todo.") || !this.inScope(entityId)) return [];
+		const res = await this.ws.command<{ items?: TodoItem[] }>({ type: "todo/item/list", entity_id: entityId });
+		return (res?.items ?? []).map(({ uid, summary, status, due }) => ({ uid, summary, status, ...(due ? { due } : {}) }));
 	}
 
 	/** Call a service on one entity, if the dashboard allow-list permits it. Throws a readable error otherwise. */

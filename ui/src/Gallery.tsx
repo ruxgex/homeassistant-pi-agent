@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useDemoHome } from "./demo";
-import { useLive } from "./live";
+import { useLive, type Widget } from "./live";
 import { THEMES, useTheme } from "./themes/store";
 import { ThemedBackdrop } from "./themes/ThemedBackdrop";
 import type { Mood } from "./themes/types";
@@ -8,9 +8,19 @@ import { Dashboard } from "./widgets/Dashboard";
 
 const MOODS: Mood[] = ["idle", "listening", "thinking", "speaking"];
 
+/**
+ * In Casa every widget is a WebGL context and browsers keep about 16 alive, counting the sky and
+ * the orb. Past that they drop the oldest, so the library shows its widgets a page at a time.
+ */
+const PAGES: { name: string; kinds: readonly Widget["kind"][] }[] = [
+	{ name: "Home", kinds: ["weather", "light", "gauge", "climate", "media", "cover", "toggle", "scene", "entities"] },
+	{ name: "Data and plans", kinds: ["stat", "chart", "plot", "bar", "calendar", "tasks", "timer", "note"] },
+];
+
 /** `#components`: every widget kind in the active theme, on demo data whose values keep changing. */
 export function Gallery() {
 	const [mood, setMood] = useState<Mood>("idle");
+	const [page, setPage] = useState(0);
 	const { id, pack } = useTheme();
 	const snapshot = useLive((s) => s.snapshot);
 	useDemoHome();
@@ -41,7 +51,17 @@ export function Gallery() {
 					<Presence className="gallery-orb" mood={mood} level={mood === "listening" ? 0.5 : 0} />
 				</div>
 				{Lab ? <Lab mood={mood} /> : null}
-				{snapshot ? <Dashboard widgets={snapshot.dashboard.widgets} demo onRemove={() => {}} /> : null}
+				<div className="gallery-bar">
+					<div className="seg">
+						{PAGES.map((p, i) => (
+							<button key={p.name} type="button" className={i === page ? "on" : ""} onClick={() => setPage(i)}>
+								{p.name}
+							</button>
+						))}
+					</div>
+				</div>
+				{/* A new key frees the page's contexts before the next page takes any. */}
+				{snapshot ? <Dashboard key={page} widgets={snapshot.dashboard.widgets.filter((w) => PAGES[page].kinds.includes(w.kind))} demo onRemove={() => {}} /> : null}
 				{library ? (
 					<ul className="library">
 						{library.map((c) => (
