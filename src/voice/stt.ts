@@ -1,4 +1,5 @@
 import type { HomeAssistantConfig, SttConfig } from "../config/schema.js";
+import { openAiApiKey } from "../util/api-key.js";
 import { encodeWav } from "./audio/wav.js";
 import { AUDIO_FORMAT, WyomingClient } from "./wyoming/client.js";
 
@@ -33,7 +34,7 @@ export class OpenAiStt implements SpeechToText {
 		form.append("language", primaryLanguage(this.language));
 		form.append("response_format", "json");
 		if (this.cfg.prompt) form.append("prompt", this.cfg.prompt);
-		const apiKey = this.cfg.apiKey ?? process.env.OPENAI_API_KEY;
+		const apiKey = openAiApiKey(this.cfg.baseUrl, this.cfg.apiKey);
 		const res = await fetch(`${this.cfg.baseUrl.replace(/\/+$/, "")}/audio/transcriptions`, {
 			method: "POST",
 			headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},

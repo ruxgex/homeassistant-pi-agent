@@ -16,11 +16,20 @@ export interface ToolPolicy {
 
 export type ToolDecision = "deny" | "allow" | "confirm";
 
-/** `deny` wins over `allow`; a tool that is allowed and matches `confirm` needs user approval. */
+/** A tool's name without the domain Home Assistant may prefix it with: `intent__HassTurnOn` → `HassTurnOn`. */
+export function bareToolName(toolName: string): string {
+	return toolName.split("__").at(-1) as string;
+}
+
+/**
+ * `deny` wins over `allow`; a tool that is allowed and matches `confirm` needs user approval.
+ * A pattern may name the tool in full or without its prefix, so `HassTurnOn` also covers `intent__HassTurnOn`.
+ */
 export function decideTool(toolName: string, policy: ToolPolicy): ToolDecision {
-	if (matchesAny(toolName, policy.deny)) return "deny";
-	if (!matchesAny(toolName, policy.allow)) return "deny";
-	return matchesAny(toolName, policy.confirm) ? "confirm" : "allow";
+	const matches = (patterns: readonly string[]) => matchesAny(toolName, patterns) || matchesAny(bareToolName(toolName), patterns);
+	if (matches(policy.deny)) return "deny";
+	if (!matches(policy.allow)) return "deny";
+	return matches(policy.confirm) ? "confirm" : "allow";
 }
 
 /** Claude Code replaces anything outside `[a-zA-Z0-9_-]` in MCP server and tool names with `_`. */

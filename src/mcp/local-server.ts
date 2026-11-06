@@ -39,6 +39,11 @@ export class LocalMcpServer {
 		return this.tools.map((t) => t.name);
 	}
 
+	/** The tools themselves, for a backend that calls them in-process instead of over MCP. */
+	get definitions(): readonly LocalTool[] {
+		return this.tools;
+	}
+
 	private makeServer(): Server {
 		const server = new Server({ name: this.name, version: this.version }, { capabilities: { tools: {} } });
 		server.setRequestHandler(ListToolsRequestSchema, async () => ({

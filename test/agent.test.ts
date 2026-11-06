@@ -103,7 +103,7 @@ describe("HomeAgent on Claude Code", () => {
 		expect(turns()).toHaveLength(0);
 
 		plan({ reply: "Hi!" });
-		expect(await agent.ask("hello")).toEqual({ text: "Hi!", model: "sonnet", toolCalls: [], handledBy: "claude" });
+		expect(await agent.ask("hello")).toEqual({ text: "Hi!", model: "sonnet", toolCalls: [], handledBy: "agent" });
 
 		const [spawn] = spawns();
 		expect(spawn.cwd).toBe(join(dir, "work"));
@@ -333,7 +333,7 @@ describe("Home Assistant fast path", () => {
 		expect(turns()).toHaveLength(0);
 
 		const slow = await agent.ask("make it cozy in here");
-		expect(slow.handledBy).toBe("claude");
+		expect(slow.handledBy).toBe("agent");
 		expect(turns()[0].prompt).toContain(
 			"<handled_by_home_assistant>\nUser: turn off the kitchen lights\nHome Assistant: Turned off the kitchen lights\n</handled_by_home_assistant>",
 		);
@@ -345,7 +345,7 @@ describe("Home Assistant fast path", () => {
 		plan({ reply: "Which lamp, the living room lamp?" });
 		await agent.ask("turn on a lamp");
 		plan({ reply: "Done." });
-		expect((await agent.ask("turn on the living room lamp")).handledBy).toBe("claude");
+		expect((await agent.ask("turn on the living room lamp")).handledBy).toBe("agent");
 		expect(ha.conversations).toEqual(["turn on a lamp"]);
 		await close();
 	});
@@ -355,7 +355,7 @@ describe("Home Assistant fast path", () => {
 		plan({ calls: [{ tool: "mcp__homeassistant__HassTurnOff", args: { name: "kitchen lights" } }], reply: "I didn't do it." });
 
 		// HassTurnOff needs confirmation, so it is recognized but not run by Home Assistant.
-		expect((await agent.ask("turn off the kitchen lights")).handledBy).toBe("claude");
+		expect((await agent.ask("turn off the kitchen lights")).handledBy).toBe("agent");
 		expect(ha.devices["kitchen lights"]).toBe("on");
 		expect(ha.conversations).toEqual([]);
 

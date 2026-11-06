@@ -475,8 +475,8 @@ export class WebPanel {
 				return this.json(res, 200, { ok: true });
 			case "POST /api/agent/model": {
 				const { model } = await this.readJson(req);
-				if (typeof model !== "string" || !/^[\w.:\[\]-]+$/.test(model.trim())) {
-					throw new HttpError(400, "model is required: a Claude Code alias (haiku, sonnet, opus) or full model name");
+				if (typeof model !== "string" || !/^[\w.:\/\[\]-]+$/.test(model.trim())) {
+					throw new HttpError(400, "model is required: a model name or, on Claude Code, an alias (haiku, sonnet, opus)");
 				}
 				this.agent.setModel(model.trim());
 				log.info(`Model switched to ${this.agent.model}`);
@@ -515,7 +515,8 @@ export class WebPanel {
 
 	status() {
 		const voice = this.config.voice;
-		const models = [...new Set([this.config.agent.model, ...this.config.agent.fallbackModels, "haiku", "sonnet", "opus"])];
+		const aliases = this.config.agent.provider === "claude" ? ["haiku", "sonnet", "opus"] : [];
+		const models = [...new Set([this.config.agent.model, ...this.config.agent.fallbackModels, ...aliases])];
 		return {
 			name: this.config.agent.name,
 			version: this.version,

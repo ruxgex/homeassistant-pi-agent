@@ -10,16 +10,25 @@ export const EffortSchema = Type.Union([
 	Type.Literal("max"),
 ]);
 
-/** The agent runs on the Claude Code CLI in headless mode (`claude -p`), so it uses your Claude plan's login. */
+/**
+ * The agent runs either on the Claude Code CLI in headless mode (`claude -p`, your Claude plan's
+ * login) or on any OpenAI-compatible `/chat/completions` endpoint (Groq, OpenAI, Ollama, ...).
+ */
 export const AgentSchema = Type.Object(
 	{
 		name: Type.String({ default: "Casa" }),
+		provider: Type.Union([Type.Literal("claude"), Type.Literal("openai")], {
+			default: "claude",
+			description: "claude: Claude Code (claude -p). openai: any OpenAI-compatible endpoint at baseUrl",
+		}),
+		baseUrl: Type.String({ default: "https://api.openai.com/v1", description: "provider openai: e.g. https://api.groq.com/openai/v1, http://localhost:11434/v1" }),
+		apiKey: Type.Optional(Type.String({ description: "provider openai: API key; local servers usually need none" })),
 		command: Type.Array(Type.String(), {
 			minItems: 1,
 			default: ["claude"],
 			description: "How to launch Claude Code, e.g. [claude] or [/usr/local/bin/claude]",
 		}),
-		model: Type.String({ default: "haiku", description: "Claude Code model alias (haiku, sonnet, opus) or full model name" }),
+		model: Type.String({ default: "haiku", description: "provider claude: alias (haiku, sonnet, opus) or full name. provider openai: the endpoint's model id (required)" }),
 		fallbackModels: Type.Array(Type.String(), { default: [], description: "Tried in order when the model is overloaded (--fallback-model)" }),
 		effort: Type.Optional(Type.Union([EffortSchema, Type.Literal("default")], { default: "low", description: "Thinking effort (--effort); 'default' leaves it to Claude Code" })),
 		claudeMd: Type.Union([Type.String(), Type.Literal(false)], {

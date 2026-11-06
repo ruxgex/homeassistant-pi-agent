@@ -23,7 +23,18 @@ homeassistant:
   # usage. Only intents the policy above allows outright run this way; others go to Claude.
   fastPath: true
 
-# ── Agent (Claude Code) ─────────────────────────────────────────────────────
+# ── Agent ───────────────────────────────────────────────────────────────────
+# provider: claude (below, the default) or openai, for any OpenAI-compatible endpoint:
+#
+# agent:
+#   provider: openai
+#   baseUrl: https://api.groq.com/openai/v1   # or http://localhost:11434/v1 (Ollama), https://api.openai.com/v1, ...
+#   apiKey: ${GROQ_API_KEY}                   # local servers usually need none
+#   model: qwen/qwen3.8-27b                   # required: the endpoint's model id
+#   fallbackModels: [openai/gpt-oss-20b]      # tried when a request fails before anything happened
+#
+# command, effort, workDir, recycleIdleSec and extraArgs only apply to Claude Code.
+#
 # Every request runs `claude -p` (Claude Code in headless mode), so it uses the account
 # Claude Code is logged in with, e.g. your Claude Pro/Max plan. Log in once by running
 # `claude` as the user Casa runs as, or set CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`)
@@ -105,6 +116,7 @@ voice:
   #   baseUrl: https://api.openai.com/v1   # or https://api.groq.com/openai/v1, http://localhost:8000/v1 (speaches)
   #   apiKey: ${OPENAI_API_KEY}
   #   model: whisper-1                     # gpt-4o-mini-transcribe, whisper-large-v3-turbo (Groq), ...
+  # The apiKey is required for anything but OpenAI: OPENAI_API_KEY is only ever sent to api.openai.com.
   # stt:
   #   provider: homeassistant              # reuse STT configured in HA
   #   entity: stt.faster_whisper           # or stt.home_assistant_cloud

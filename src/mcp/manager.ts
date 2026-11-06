@@ -21,6 +21,8 @@ export interface ToolInfo {
 	remoteName: string;
 	label: string;
 	description: string;
+	/** JSON Schema of the tool's arguments. */
+	inputSchema: Record<string, unknown>;
 	decision: ToolDecision;
 }
 
@@ -43,8 +45,8 @@ interface McpContent {
 }
 
 /**
- * One connected MCP server. Casa only uses it to discover tools, server instructions and prompts;
- * Claude Code opens its own connection to make the tool calls.
+ * One connected MCP server, used to discover tools, server instructions and prompts. Claude Code
+ * opens its own connection to make tool calls; the OpenAI-compatible backend calls through this one.
  */
 export class McpConnection {
 	private client?: Client;
@@ -241,6 +243,7 @@ export class McpManager {
 				remoteName: remote.name,
 				label: remote.annotations?.title ?? remote.title ?? remote.name,
 				description: remote.description || remote.name,
+				inputSchema: remote.inputSchema,
 				decision: decideTool(remote.name, conn.config),
 			})),
 		);

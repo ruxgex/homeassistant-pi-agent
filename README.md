@@ -73,6 +73,24 @@ node dist/cli.js voice --web  # same thing, starting from voice mode
 
 See [Web app and generative dashboards](#web-app-and-generative-dashboards) and [Web control panel](#web-control-panel) below.
 
+## Choosing the model
+
+`agent.provider` picks what runs the agent:
+
+- **`claude`** (default): Claude Code, on the account it is logged in with. See [Claude Code](#claude-code).
+- **`openai`**: any OpenAI-compatible `/chat/completions` endpoint, such as Groq, OpenAI, Ollama or LM Studio. Claude Code isn't needed.
+
+```yaml
+agent:
+  provider: openai
+  baseUrl: https://api.groq.com/openai/v1   # or http://localhost:11434/v1 (Ollama)
+  apiKey: ${GROQ_API_KEY}                   # local servers usually need none
+  model: qwen/qwen3.8-27b                   # required: the endpoint's model id
+  fallbackModels: [openai/gpt-oss-20b]
+```
+
+The tools, the allow / deny / confirm policy, the fast path, the live context and the handbook work the same on both. With `openai`, Casa calls the tools itself: denied tools are never offered to the model. The model needs function calling, and a request sends the prompt, handbook and tool list each time, so check your endpoint's limits (tokens per minute on a free plan) and, on Ollama, a context window large enough for them.
+
 ## Claude Code
 
 Casa keeps one headless Claude Code process running and writes one message per request to it:

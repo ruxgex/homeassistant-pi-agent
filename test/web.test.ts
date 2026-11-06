@@ -271,6 +271,17 @@ describe("web panel", () => {
 		}
 	});
 
+	it("switches to a model whose id has a slash, as OpenAI-compatible endpoints name them", async () => {
+		const h = await start();
+		try {
+			const res = await h.post("/api/agent/model", { model: "qwen/qwen3.8-27b" });
+			expect(await res.json()).toEqual({ model: "qwen/qwen3.8-27b" });
+			expect((await h.post("/api/agent/model", { model: "not a model" })).status).toBe(400);
+		} finally {
+			await h.close();
+		}
+	});
+
 	it("lists tools with their policy and runs one manually", async () => {
 		const h = await start({ confirm: ["HassTurnOff"] });
 		try {
