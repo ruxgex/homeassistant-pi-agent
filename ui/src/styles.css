@@ -213,6 +213,52 @@ a {
 	}
 }
 
+.new-chat {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	height: 32px;
+	padding: 0 12px 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 16px;
+	background: color-mix(in srgb, var(--glass) 60%, transparent);
+	backdrop-filter: blur(10px);
+	color: var(--ink);
+	font-size: 13px;
+	white-space: nowrap;
+	transition:
+		background 0.2s,
+		transform 0.15s ease-out;
+}
+
+.new-chat .icon {
+	width: 16px;
+	height: 16px;
+}
+
+.new-chat:active {
+	transform: scale(0.96);
+}
+
+@media (hover: hover) {
+	.new-chat:hover {
+		background: var(--hover);
+	}
+}
+
+/* Next to a long title or on a phone, the plus is enough; the name stays for screen readers. */
+@media (max-width: 640px) {
+	.new-chat {
+		justify-content: center;
+		width: 32px;
+		padding: 0;
+	}
+
+	.new-chat span {
+		display: none;
+	}
+}
+
 .status {
 	width: 32px;
 	height: 32px;
@@ -223,6 +269,10 @@ a {
 	place-items: center;
 	margin: 0 -8px 0 0;
 	flex: none;
+}
+
+.status .icon {
+	display: none;
 }
 
 .status i {
@@ -276,7 +326,31 @@ a {
 	box-shadow: var(--shadow-lg);
 	display: flex;
 	flex-direction: column;
+	max-height: calc(100dvh - 86px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	animation: pop 0.18s ease-out;
+}
+
+/* Closes the menu on a press anywhere else; only a touch screen also dims the page (see below). */
+.menu-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 29;
+}
+
+/* Over the dock, whose z-index the header would otherwise stay under. */
+.app > header.top.menu-open {
+	z-index: 22;
+}
+
+/* The three a mouse reads as plain rows; on a touch screen they are tiles. */
+.menu-primary {
+	display: contents;
+}
+
+.menu .icon {
+	display: none;
 }
 
 .menu button,
@@ -293,14 +367,70 @@ a {
 	cursor: pointer;
 }
 
-.menu button:hover,
-.menu a:hover,
+@media (hover: hover) {
+	.menu button:hover,
+	.menu a:hover {
+		background: var(--hover);
+	}
+}
+
 .menu button:focus-visible,
 .menu a:focus-visible {
 	background: var(--hover);
 }
 
+.menu button.armed {
+	color: var(--bad);
+	background: color-mix(in srgb, var(--bad) 14%, transparent);
+}
+
+.menu-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding-bottom: 4px;
+}
+
+.menu .menu-head button {
+	align-items: center;
+	justify-content: center;
+	padding: 8px 10px;
+}
+
+.menu .menu-head .icon {
+	display: block;
+}
+
+.menu-head h2 {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.menu-empty {
+	padding: 20px 12px 18px;
+	font-size: 13px;
+	color: var(--ink-3);
+}
+
+.menu-empty p {
+	margin: 0;
+}
+
+.menu-empty p:first-child {
+	margin-bottom: 4px;
+	font-size: 14px;
+	color: var(--ink);
+}
+
+.save-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .menu .check {
+	flex: none;
 	color: var(--ink-3);
 }
 
@@ -317,6 +447,10 @@ a {
 .menu .save-row > button:last-child {
 	flex: none;
 	color: var(--ink-3);
+}
+
+.menu .save-row > button.armed {
+	color: var(--bad);
 }
 
 .menu hr {
@@ -796,140 +930,6 @@ main {
 	font-weight: 500;
 }
 
-.w-when {
-	position: absolute;
-	bottom: 4px;
-	transform: translateX(-50%);
-	font-size: 11px;
-	color: var(--ink-2);
-	pointer-events: none;
-	white-space: nowrap;
-}
-
-/*
- * Thermostat ring geometry, shared with every theme (for Casa, THERMAL in gl/effects/data.ts):
- * radius R = min(38cqh, 27cqw), centre R + 16cqh from the right edge, vertically centred.
- * The dial (−, set point, +) fits inside the ring.
- */
-.w-climate {
-	--ring-r: min(38cqh, 27cqw);
-}
-
-.w-dial {
-	position: absolute;
-	top: 50%;
-	right: calc(var(--ring-r) + 16cqh);
-	width: calc(var(--ring-r) * 2 - 28px);
-	transform: translate(50%, -50%);
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: clamp(4px, 3cqh, 10px);
-}
-
-.w-dial .round {
-	width: min(32px, 14cqh);
-	height: min(32px, 14cqh);
-	font-size: 16px;
-}
-
-.w-dial .round:active {
-	transform: scale(0.94);
-}
-
-.w-target {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	line-height: 1;
-	min-width: 0;
-}
-
-.w-target b {
-	position: relative;
-	font-size: clamp(24px, 17cqh, 44px);
-	font-weight: 400;
-	letter-spacing: -0.03em;
-	font-variant-numeric: tabular-nums;
-	margin-top: 2px;
-}
-
-/* The degree sign hangs off the number so the digits stay optically centred. */
-.w-target b sup {
-	position: absolute;
-	left: 100%;
-	top: 0.05em;
-	font-size: 0.5em;
-	color: var(--ink-2);
-}
-
-.w-target small {
-	font-family: var(--sans);
-	font-size: 11px;
-	letter-spacing: 0.02em;
-	color: var(--ink-3);
-}
-
-.w-steppers {
-	display: flex;
-	gap: 10px;
-}
-
-.w-climate .w-head,
-.w-climate .w-foot {
-	max-width: calc(100% - var(--ring-r) * 2 - 16cqh - 4px);
-}
-
-.round {
-	flex: none;
-	width: 30px;
-	height: 30px;
-	border-radius: 50%;
-	border: 1px solid var(--line);
-	background: var(--fill);
-	display: grid;
-	place-items: center;
-	font-size: 14px;
-	line-height: 1;
-	padding: 0;
-	transition: background 0.2s;
-}
-
-.round:hover {
-	background: var(--fill-on);
-}
-
-.round.big {
-	width: 42px;
-	height: 42px;
-	background: var(--strong);
-	color: var(--on-strong);
-	font-size: 13px;
-}
-
-.w-media {
-	margin-top: auto;
-	padding-bottom: 12px;
-	display: flex;
-	align-items: flex-end;
-	justify-content: space-between;
-	gap: 12px;
-}
-
-.w-track {
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
-}
-
-.w-track b {
-	font-size: 17px;
-	font-weight: 500;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
 .plot-swatch {
 	display: inline-block;
 	width: 18px;
@@ -1303,6 +1303,140 @@ main {
 	}
 }
 
+.w-when {
+	position: absolute;
+	bottom: 4px;
+	transform: translateX(-50%);
+	font-size: 11px;
+	color: var(--ink-2);
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+/*
+ * Thermostat ring geometry, shared with every theme (for Casa, THERMAL in gl/effects/data.ts):
+ * radius R = min(38cqh, 27cqw), centre R + 16cqh from the right edge, vertically centred.
+ * The dial (−, set point, +) fits inside the ring.
+ */
+.w-climate {
+	--ring-r: min(38cqh, 27cqw);
+}
+
+.w-dial {
+	position: absolute;
+	top: 50%;
+	right: calc(var(--ring-r) + 16cqh);
+	width: calc(var(--ring-r) * 2 - 28px);
+	transform: translate(50%, -50%);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: clamp(4px, 3cqh, 10px);
+}
+
+.w-dial .round {
+	width: min(32px, 14cqh);
+	height: min(32px, 14cqh);
+	font-size: 16px;
+}
+
+.w-dial .round:active {
+	transform: scale(0.94);
+}
+
+.w-target {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	line-height: 1;
+	min-width: 0;
+}
+
+.w-target b {
+	position: relative;
+	font-size: clamp(24px, 17cqh, 44px);
+	font-weight: 400;
+	letter-spacing: -0.03em;
+	font-variant-numeric: tabular-nums;
+	margin-top: 2px;
+}
+
+/* The degree sign hangs off the number so the digits stay optically centred. */
+.w-target b sup {
+	position: absolute;
+	left: 100%;
+	top: 0.05em;
+	font-size: 0.5em;
+	color: var(--ink-2);
+}
+
+.w-target small {
+	font-family: var(--sans);
+	font-size: 11px;
+	letter-spacing: 0.02em;
+	color: var(--ink-3);
+}
+
+.w-steppers {
+	display: flex;
+	gap: 10px;
+}
+
+.w-climate .w-head,
+.w-climate .w-foot {
+	max-width: calc(100% - var(--ring-r) * 2 - 16cqh - 4px);
+}
+
+.round {
+	flex: none;
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	border: 1px solid var(--line);
+	background: var(--fill);
+	display: grid;
+	place-items: center;
+	font-size: 14px;
+	line-height: 1;
+	padding: 0;
+	transition: background 0.2s;
+}
+
+.round:hover {
+	background: var(--fill-on);
+}
+
+.round.big {
+	width: 42px;
+	height: 42px;
+	background: var(--strong);
+	color: var(--on-strong);
+	font-size: 13px;
+}
+
+.w-media {
+	margin-top: auto;
+	padding-bottom: 12px;
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.w-track {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.w-track b {
+	font-size: 17px;
+	font-weight: 500;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .w-track span {
 	font-size: 13px;
 	color: var(--ink-2);
@@ -1410,6 +1544,21 @@ main {
 	height: min(280px, 64vw) !important;
 }
 
+.hero-talk {
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	touch-action: manipulation;
+	transition: transform 0.15s ease-out;
+}
+
+.hero-talk:active {
+	transform: scale(0.97);
+}
+
 .hero-orb.small {
 	width: 180px !important;
 	height: 180px !important;
@@ -1457,13 +1606,93 @@ main {
 	color: var(--ink);
 }
 
+.recent {
+	width: min(620px, 100%);
+	margin-top: 28px;
+	text-align: left;
+}
+
+.recent-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 32px;
+	margin-bottom: 6px;
+}
+
+.recent-head h3 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink-2);
+}
+
+.recent-head button {
+	padding: 4px 0;
+	font-size: 13px;
+	color: var(--ink-2);
+	background: transparent;
+	border: 0;
+}
+
+.recent-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 8px;
+}
+
+.recent-list button {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+	padding: 12px 14px;
+	text-align: left;
+	text-shadow: var(--pane-text-shadow);
+	background: var(--pane);
+	border: 1px solid var(--pane-line);
+	border-radius: 16px;
+	backdrop-filter: var(--pane-blur);
+	-webkit-backdrop-filter: var(--pane-blur);
+	transition:
+		transform 0.15s ease-out,
+		background 0.2s ease-out,
+		border-color 0.2s ease-out;
+}
+
+@media (hover: hover) {
+	.recent-list button:hover {
+		background: var(--pane-hover);
+		border-color: var(--pane-line-hover);
+	}
+
+	.recent-head button:hover {
+		color: var(--ink);
+	}
+}
+
+.recent-list button:active {
+	transform: scale(0.98);
+}
+
+.recent-list .save-name {
+	max-width: 100%;
+	font-size: 14.5px;
+}
+
+.recent-meta {
+	font-size: 12.5px;
+	color: var(--pane-ink-2);
+}
+
 /* ── dock: whisper, confirmations, composer ───────────────── */
 
 .dock {
 	position: fixed;
 	z-index: 20;
 	left: 50%;
-	bottom: max(22px, env(safe-area-inset-bottom));
+	bottom: calc(max(22px, env(safe-area-inset-bottom)) + var(--kb, 0px));
 	transform: translateX(-50%);
 	width: min(680px, calc(100% - 32px));
 	display: flex;
@@ -1579,9 +1808,11 @@ main {
 	animation: content-in 0.4s ease-out;
 }
 
-.whisper:hover {
-	background: var(--pane-hover);
-	border-color: var(--pane-line-hover);
+@media (hover: hover) {
+	.whisper:hover {
+		background: var(--pane-hover);
+		border-color: var(--pane-line-hover);
+	}
 }
 
 .whisper:focus-visible {
@@ -1593,8 +1824,10 @@ main {
 	opacity: 0.28;
 }
 
-.whisper.faded:hover {
-	opacity: 1;
+@media (hover: hover) {
+	.whisper.faded:hover {
+		opacity: 1;
+	}
 }
 
 .w-user {
@@ -1795,6 +2028,131 @@ main {
 	color: var(--ink-3);
 	text-align: center;
 	margin-top: 20vh;
+}
+
+/* ── naming a session ─────────────────────────────────────── */
+
+.icon {
+	width: 22px;
+	height: 22px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.icon .filled {
+	fill: currentColor;
+	stroke: none;
+}
+
+.name-sheet {
+	width: min(440px, calc(100% - 32px));
+	max-height: calc(100dvh - var(--kb, 0px) - 32px);
+	padding: 0;
+	overflow-y: auto;
+	color: var(--ink);
+	background: var(--glass-strong);
+	border: 1px solid var(--line);
+	border-radius: 20px;
+	box-shadow: var(--shadow-lg);
+	backdrop-filter: blur(28px) saturate(160%);
+	-webkit-backdrop-filter: blur(28px) saturate(160%);
+}
+
+.name-sheet[open] {
+	animation: pop 0.18s ease-out;
+}
+
+.name-sheet::backdrop {
+	background: var(--scrim);
+}
+
+.name-sheet form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 20px;
+}
+
+.name-sheet h2 {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	outline: 0;
+}
+
+.name-sheet input {
+	width: 100%;
+	height: 44px;
+	padding: 0 14px;
+	color: var(--ink);
+	background: var(--fill);
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	outline: 0;
+}
+
+.name-sheet input:focus {
+	border-color: var(--focus);
+}
+
+.name-sheet .error {
+	margin: 0;
+	font-size: 13px;
+	color: var(--bad);
+}
+
+.name-suggest {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.name-suggest button {
+	max-width: 100%;
+	min-height: 32px;
+	padding: 4px 12px;
+	overflow: hidden;
+	color: var(--ink-2);
+	font-size: 13px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	background: var(--fill);
+	border: 1px solid var(--line);
+	border-radius: 999px;
+}
+
+.name-suggest button[aria-pressed="true"] {
+	color: var(--ink);
+	background: var(--fill-on);
+}
+
+.name-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.name-actions button {
+	min-height: 40px;
+	padding: 0 18px;
+	background: var(--fill);
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+
+.name-actions .primary {
+	color: var(--on-primary);
+	font-weight: 600;
+	background: var(--primary);
+	border-color: transparent;
+}
+
+.name-actions .primary:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 
 /* Top right, under the header: at the bottom they covered the reply and the composer. */
@@ -2098,5 +2456,390 @@ main {
 	*::after {
 		animation-duration: 0.01ms !important;
 		transition-duration: 0.01ms !important;
+	}
+}
+
+/* ── touch ────────────────────────────────────────────────── */
+
+/* A finger needs about 48px, a press it can feel, and no text selection or callout on a long press. */
+@media (pointer: coarse) {
+	.top {
+		padding-top: max(20px, env(safe-area-inset-top));
+	}
+
+	.composer,
+	.status,
+	.outside,
+	.new-chat,
+	.suggest button,
+	.hero-talk,
+	.recent button,
+	.confirm-actions button,
+	.menu button,
+	.menu a,
+	.name-sheet button {
+		touch-action: manipulation;
+		-webkit-touch-callout: none;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
+	.composer input,
+	.name-sheet input {
+		user-select: text;
+		-webkit-user-select: text;
+	}
+
+	.outside {
+		height: 48px;
+		padding: 0 16px;
+		align-items: center;
+		border-radius: 24px;
+		line-height: normal;
+	}
+
+	.new-chat {
+		height: 48px;
+		padding: 0 18px 0 13px;
+		gap: 7px;
+		font-size: 14.5px;
+		border-radius: 24px;
+	}
+
+	.new-chat .icon {
+		width: 22px;
+		height: 22px;
+	}
+
+	.status {
+		position: relative;
+		width: 48px;
+		height: 48px;
+		margin: 0;
+		color: var(--ink);
+		background: color-mix(in srgb, var(--glass) 60%, transparent);
+		border: 1px solid var(--line);
+		backdrop-filter: blur(10px);
+		-webkit-backdrop-filter: blur(10px);
+		transition: transform 0.15s ease-out;
+	}
+
+	.status:active {
+		transform: scale(0.94);
+	}
+
+	.status .icon {
+		display: block;
+	}
+
+	.status i {
+		position: absolute;
+		top: 7px;
+		right: 7px;
+	}
+
+	.suggest button {
+		min-height: 48px;
+		padding: 8px 18px;
+		font-size: 14px;
+	}
+
+	.suggest button:active {
+		transform: scale(0.98);
+	}
+
+	.confirm {
+		padding: 10px 10px 10px 18px;
+	}
+
+	.confirm-actions button {
+		min-height: 48px;
+		padding: 0 20px;
+		font-size: 15px;
+	}
+
+	.recent-head button {
+		min-height: 44px;
+		padding: 0 4px;
+		font-size: 14px;
+	}
+
+	.recent-list button {
+		justify-content: center;
+		min-height: 68px;
+	}
+
+	/* the composer */
+
+	.composer {
+		height: 68px;
+		padding: 0 9px 0 10px;
+		gap: 10px;
+		border-radius: 22px;
+	}
+
+	.composer-orb,
+	.orb-mini {
+		width: 44px !important;
+		height: 44px !important;
+	}
+
+	/* Under 16px, iOS zooms the page in when a field takes focus. */
+	.composer input {
+		font-size: 17px;
+	}
+
+	.send,
+	.talk {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 50px;
+		height: 50px;
+		padding: 0;
+		border: 0;
+		border-radius: 15px;
+		transition:
+			transform 0.15s ease-out,
+			background 0.2s ease-out,
+			color 0.2s ease-out;
+	}
+
+	.send:hover {
+		filter: none;
+		transform: none;
+	}
+
+	.send:active,
+	.talk:active {
+		transform: scale(0.92);
+	}
+
+	.talk {
+		position: relative;
+		color: var(--ink);
+		background: var(--fill-on);
+	}
+
+	.talk .icon {
+		width: 25px;
+		height: 25px;
+	}
+
+	.talk:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+
+	.talk.busy {
+		color: var(--on-primary);
+		background: var(--primary);
+	}
+
+	/* The ring follows the microphone level: it shows the room is actually being heard. */
+	.talk.listening::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		border: 2px solid var(--primary);
+		opacity: calc(0.35 + var(--level, 0) * 0.65);
+		transform: scale(calc(1.05 + var(--level, 0) * 0.14));
+		transition:
+			transform 0.1s linear,
+			opacity 0.1s linear;
+		pointer-events: none;
+	}
+
+	/* the menu, as a sheet near the thumbs */
+
+	.menu-scrim {
+		background: var(--scrim);
+		animation: scrim-in 0.18s ease-out;
+	}
+
+	.menu {
+		position: fixed;
+		top: auto;
+		left: 0;
+		right: 0;
+		bottom: max(12px, env(safe-area-inset-bottom));
+		width: min(560px, calc(100% - 24px));
+		margin: 0 auto;
+		max-height: calc(100dvh - 72px);
+		padding: 12px;
+		border-radius: 24px;
+		animation: sheet-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.menu button,
+	.menu a {
+		align-items: center;
+		min-height: 52px;
+		padding: 8px 14px;
+		font-size: 15.5px;
+		border-radius: 14px;
+		transition:
+			transform 0.12s ease-out,
+			background 0.15s ease-out;
+	}
+
+	.menu button:active,
+	.menu a:active {
+		background: var(--fill-on);
+		transform: scale(0.985);
+	}
+
+	.menu-primary {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+
+	.menu .menu-primary button {
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		min-height: 100px;
+		padding: 14px;
+		font-size: 14.5px;
+		line-height: 1.25;
+		background: var(--fill);
+		border: 1px solid var(--line);
+		border-radius: 18px;
+	}
+
+	.menu .menu-primary button:active {
+		background: var(--fill-on);
+	}
+
+	.menu .menu-primary button.armed {
+		background: color-mix(in srgb, var(--bad) 14%, transparent);
+		border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+	}
+
+	.menu .icon {
+		display: block;
+	}
+
+	/* the saved sessions */
+
+	.menu-head {
+		padding-bottom: 8px;
+	}
+
+	.menu .menu-head button {
+		width: 48px;
+		min-height: 48px;
+		padding: 0;
+	}
+
+	.menu-head h2 {
+		font-size: 17px;
+	}
+
+	.menu .save-row {
+		align-items: stretch;
+		gap: 4px;
+	}
+
+	.menu .save-row > button:first-child {
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 2px;
+		min-height: 64px;
+	}
+
+	.save-name {
+		max-width: 100%;
+	}
+
+	.menu .save-row .check {
+		font-size: 13px;
+	}
+
+	.menu .save-row > .save-delete {
+		justify-content: center;
+		min-width: 52px;
+		font-size: 20px;
+	}
+
+	.menu .save-row > .save-delete.armed {
+		padding: 0 16px;
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	.menu-empty {
+		padding: 28px 14px;
+		text-align: center;
+		font-size: 14px;
+	}
+
+	.menu-empty p:first-child {
+		font-size: 16px;
+	}
+
+	/* naming: at the bottom, and above the keyboard while it is open */
+
+	.name-sheet {
+		width: min(560px, calc(100% - 24px));
+		margin-block: auto calc(max(12px, env(safe-area-inset-bottom)) + var(--kb, 0px));
+		border-radius: 24px;
+	}
+
+	.name-sheet form {
+		gap: 16px;
+		padding: 22px;
+	}
+
+	.name-sheet h2 {
+		font-size: 18px;
+	}
+
+	.name-sheet input {
+		height: 54px;
+		font-size: 17px;
+		border-radius: 14px;
+	}
+
+	.name-suggest button {
+		min-height: 44px;
+		padding: 4px 16px;
+		font-size: 14.5px;
+	}
+
+	.name-actions button {
+		flex: 1;
+		min-height: 52px;
+		font-size: 16px;
+		border-radius: 14px;
+	}
+
+	.name-actions button:active {
+		transform: scale(0.98);
+	}
+}
+
+@keyframes sheet-in {
+	from {
+		opacity: 0;
+		transform: translateY(16px);
+	}
+}
+
+@keyframes scrim-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@media (pointer: coarse) and (max-width: 640px) {
+	.new-chat {
+		width: 48px;
+		padding: 0;
 	}
 }

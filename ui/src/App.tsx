@@ -1,13 +1,15 @@
 import type { UIMessage } from "@tanstack/ai-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, type SavedSummary } from "./api";
-import { newId, Chat } from "./chat/Chat";
+import { newId, Chat, textOf } from "./chat/Chat";
 import { Gallery } from "./Gallery";
-import { connectLive, useLive } from "./live";
+import { connectLive, onCustom, useLive } from "./live";
 import { readPref, writePref } from "./prefs";
+import { ArmedButton, NameSheet } from "./SessionControls";
 import { THEMES, useTheme } from "./themes/store";
 import { ThemedBackdrop } from "./themes/ThemedBackdrop";
 import { ThemePage } from "./themes/ThemePage";
+import { useCoarsePointer, useKeyboardInset } from "./touch";
 import type { Mood } from "./themes/types";
 import { Dashboard } from "./widgets/Dashboard";
 import { fmtNumber, WEATHER_WORDS } from "./widgets/format";
@@ -26,6 +28,38 @@ function greeting(): string {
 	const h = new Date().getHours();
 	return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
+
+const NAME_LENGTH = 40;
+const RECENT_SAVES = 3;
+
+function saveDetails(s: SavedSummary): string {
+	return `${s.widgets} ${s.widgets === 1 ? "widget" : "widgets"} · ${new Date(s.savedAt).toLocaleDateString()}`;
+}
+
+/** Names to offer for a session: what's on screen, what was asked first, and when. */
+function sessionNames(title: string | undefined, messages: readonly UIMessage[]): string[] {
+	const first = messages.find((m) => m.role === "user");
+	const asked = first ? textOf(first).trim().replace(/\s+/g, " ") : "";
+	const short = asked.length > NAME_LENGTH ? `${asked.slice(0, NAME_LENGTH).replace(/\s+\S*$/, "")}…` : asked;
+	const when = new Date().toLocaleString(undefined, { weekday: "long", hour: "2-digit", minute: "2-digit" });
+	return [...new Set([title?.trim(), short, when].filter((n): n is string => !!n))];
+}
+
+function Icon({ d }: { d: string }) {
+	return (
+		<svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+			<path d={d} />
+		</svg>
+	);
+}
+
+const ICONS = {
+	menu: "M4 8h16M4 16h16",
+	fresh: "M12 5v14M5 12h14",
+	save: "M6 3.5h12v17l-6-4-6 4v-17Z",
+	saved: "M4 6.5h16M4 12h16M4 17.5h10",
+	back: "M15 5l-7 7 7 7",
+};
 
 const SUGGESTIONS = ["Show me the living room", "Build an energy dashboard", "What's the weather like?", "Which lights are on?"];
 
@@ -67,38 +101,73 @@ function Home() {
 	// A theme's menu switches live in prefs; changing one re-renders the backdrop, which reads them.
 	const [, setOptionsChanged] = useState(0);
 	const [expanded, setExpanded] = useState(false);
-	const [menu, setMenu] = useState(false);
+	const [menu, setMenu] = useState<"main" | "saves">();
 	const [saves, setSaves] = useState<SavedSummary[]>();
+	const [naming, setNaming] = useState<string[]>();
+	const [chatting, setChatting] = useState(false);
+	const touch = useCoarsePointer();
 	const [restored, setRestored] = useState<UIMessage[]>();
 	const transcript = useRef<readonly UIMessage[]>([]);
 	const onMessages = useCallback((m: readonly UIMessage[]) => {
 		transcript.current = m;
+		setChatting(m.length > 0);
 	}, []);
 	const toast = (t: string) => window.dispatchEvent(new CustomEvent("casa:toast", { detail: t }));
+	useKeyboardInset();
+	// A spoken conversation isn't in the transcript, but it is a conversation.
+	useEffect(
+		() =>
+			onCustom((name, value) => {
+				if (name === "casa.transcript" || (name === "casa.request" && value?.source !== "text")) setChatting(true);
+			}),
+		[],
+	);
+	useEffect(() => {
+		if (!menu) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") setMenu(undefined);
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [menu]);
 	const newConversation = () => {
+		setMenu(undefined);
 		setRestored(undefined);
 		setThreadId(newId());
 		setExpanded(false);
-		// A fresh start: forget the Claude session and wipe the screen it built (widgets + title).
+		// A fresh start: stop any turn still running, or it would rebuild the screen just wiped;
+		// then forget the Claude session and wipe the screen it built (widgets + title).
 		api
-			.reset()
+			.cancel()
+			.catch(() => undefined) // 404 without voice
+			.then(() => api.reset())
 			.then(() => api.removeWidget().catch(() => undefined)) // 404 when web.dashboard is off
 			.then(() => toast("New conversation"))
 			.catch((err) => toast((err as Error).message));
 	};
-	const saveSession = () => {
-		const name = window.prompt("Name this session", dashboard?.title || new Date().toLocaleString());
-		if (!name?.trim()) return;
-		api
-			.save(name.trim(), transcript.current)
-			.then(() => toast(`Saved “${name.trim()}”`))
-			.catch((err) => toast((err as Error).message));
-	};
-	const openSaves = () => {
+	// For what's merely shown on the empty screen: a failure (saving can be switched off) isn't worth a toast.
+	const syncSaves = () =>
 		api
 			.saves()
 			.then(setSaves)
-			.catch((err) => toast((err as Error).message));
+			.catch(() => undefined);
+	const saveSession = (name: string) =>
+		api.save(name, transcript.current).then(() => {
+			setNaming(undefined);
+			void syncSaves();
+			toast(`Saved “${name}”`);
+		});
+	const refreshSaves = () =>
+		api
+			.saves()
+			.then(setSaves)
+			.catch((err) => {
+				toast((err as Error).message);
+				setMenu("main");
+			});
+	const openSaves = () => {
+		setMenu("saves");
+		void refreshSaves();
 	};
 	const loadSession = (s: SavedSummary) => {
 		api
@@ -106,20 +175,25 @@ function Home() {
 			.then((r) => {
 				setRestored(r.messages as UIMessage[]);
 				setThreadId(newId());
-				setSaves(undefined);
+				setMenu(undefined);
 				toast(`Loaded “${r.name}”`);
 			})
 			.catch((err) => toast((err as Error).message));
 	};
 	const deleteSession = (s: SavedSummary) => {
-		if (!window.confirm(`Delete “${s.name}”?`)) return;
 		api
 			.deleteSave(s.id)
-			.then(openSaves)
+			.then(refreshSaves)
 			.catch((err) => toast((err as Error).message));
 	};
 	const dashboard = snapshot?.dashboard;
 	const widgets = dashboard?.widgets ?? [];
+	const nothingYet = !widgets.length && !chatting;
+	const showRecent = nothingYet && !!saves?.length;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: refetched each time the screen empties
+	useEffect(() => {
+		if (nothingYet) void syncSaves();
+	}, [nothingYet]);
 	const mood = (snapshot?.voice.state ?? "idle") as Mood;
 	const ha = snapshot?.ha;
 	const ambient = useLive((s) => s.snapshot?.ambient ?? undefined);
@@ -135,12 +209,18 @@ function Home() {
 	return (
 		<div className={`app ${widgets.length ? "has-widgets" : "is-empty"}`}>
 			<ThemedBackdrop mood={mood} level={level} />
-			<header className="top">
+			<header className={`top${menu ? " menu-open" : ""}`}>
 				<div className="brand">
 					<h1>{dashboard?.title || "Casa"}</h1>
 					{dashboard?.subtitle ? <p>{dashboard.subtitle}</p> : null}
 				</div>
 				<div className="top-side">
+					{chatting || widgets.length ? (
+						<button type="button" className="new-chat" aria-label="New conversation" onClick={newConversation}>
+							<Icon d={ICONS.fresh} />
+							<span>New conversation</span>
+						</button>
+					) : null}
 					{outside || ambient?.temperature !== undefined ? (
 						// The screen itself shows the weather; this says it in words, and asks for more on tap.
 						<button type="button" className="outside" title="Ask about the weather" onClick={() => ask("What's the weather like?")}>
@@ -153,54 +233,66 @@ function Home() {
 							{outside ? <span>{outside}</span> : null}
 						</button>
 					) : null}
-					<button type="button" className={`status ${status}`} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+					<button type="button" className={`status ${status}`} aria-label="Menu" aria-expanded={!!menu} onClick={() => setMenu((m) => (m ? undefined : "main"))}>
+						<Icon d={ICONS.menu} />
 						<i />
 					</button>
 				</div>
-				{menu ? (
-					<div className="menu" role="menu" onClick={() => !saves && setMenu(false)}>
-						{saves ? (
-							<>
-								<button type="button" role="menuitem" onClick={() => setSaves(undefined)}>
-									← Back
-								</button>
-								<hr />
-								{saves.length ? (
-									saves.map((s) => (
-										<div key={s.id} className="save-row">
-											<button type="button" role="menuitem" onClick={() => loadSession(s)}>
-												<span>{s.name}</span>
-												<span className="check">
-													{s.widgets} widgets · {new Date(s.savedAt).toLocaleDateString()}
-												</span>
-											</button>
-											<button type="button" aria-label={`Delete ${s.name}`} onClick={() => deleteSession(s)}>
-												×
-											</button>
-										</div>
-									))
-								) : (
-									<div className="menu-meta">Nothing saved yet.</div>
-								)}
-							</>
+				{menu ? <div className="menu-scrim" onClick={() => setMenu(undefined)} /> : null}
+				{menu === "saves" ? (
+					<div className="menu" role="menu" aria-label="Saved sessions">
+						<div className="menu-head">
+							<button type="button" aria-label="Back" onClick={() => setMenu("main")}>
+								<Icon d={ICONS.back} />
+							</button>
+							<h2>Saved sessions</h2>
+						</div>
+						{!saves ? (
+							<div className="menu-meta" role="status">
+								Loading…
+							</div>
+						) : saves.length ? (
+							saves.map((s) => (
+								<div key={s.id} className="save-row">
+									<button type="button" role="menuitem" onClick={() => loadSession(s)}>
+										<span className="save-name">{s.name}</span>
+										<span className="check">{saveDetails(s)}</span>
+									</button>
+									<ArmedButton className="save-delete" aria-label={`Delete ${s.name}`} armedLabel="Delete" onConfirm={() => deleteSession(s)}>
+										×
+									</ArmedButton>
+								</div>
+							))
 						) : (
-							<>
-						<button type="button" role="menuitem" onClick={newConversation}>
-							New conversation
-						</button>
-						<button type="button" role="menuitem" onClick={saveSession}>
-							Save this session…
-						</button>
-						<button
-							type="button"
-							role="menuitem"
-							onClick={(e) => {
-								e.stopPropagation();
-								openSaves();
-							}}
-						>
-							Saved sessions…
-						</button>
+							<div className="menu-empty">
+								<p>Nothing saved yet.</p>
+								<p>Save a session to come back to its chat and dashboard later.</p>
+							</div>
+						)}
+					</div>
+				) : menu ? (
+					<div className="menu" role="menu">
+						<div className="menu-primary">
+							<button type="button" role="menuitem" onClick={newConversation}>
+								<Icon d={ICONS.fresh} />
+								New conversation
+							</button>
+							<button
+								type="button"
+								role="menuitem"
+								onClick={() => {
+									setMenu(undefined);
+									setNaming(sessionNames(dashboard?.title, transcript.current));
+								}}
+							>
+								<Icon d={ICONS.save} />
+								Save session…
+							</button>
+							<button type="button" role="menuitem" onClick={openSaves}>
+								<Icon d={ICONS.saved} />
+								Saved sessions…
+							</button>
+						</div>
 						<button
 							type="button"
 							role="menuitemcheckbox"
@@ -233,15 +325,22 @@ function Home() {
 							Wake word <span className="check">{snapshot?.voice.muted ? "muted" : "on"}</span>
 						</button>
 						{widgets.length ? (
-							<button type="button" role="menuitem" onClick={() => api.removeWidget()}>
+							<ArmedButton
+								role="menuitem"
+								armedLabel="Clear every widget?"
+								onConfirm={() => {
+									setMenu(undefined);
+									void api.removeWidget();
+								}}
+							>
 								Clear the dashboard
-							</button>
+							</ArmedButton>
 						) : null}
 						<hr />
-						<a role="menuitem" href="#themes">
+						<a role="menuitem" href="#themes" onClick={() => setMenu(undefined)}>
 							Theme <span className="check">{THEMES.find((t) => t.id === themeId)?.name ?? "Base"}</span>
 						</a>
-						<a role="menuitem" href="#components">
+						<a role="menuitem" href="#components" onClick={() => setMenu(undefined)}>
 							Component library
 						</a>
 						<a role="menuitem" href="/panel">
@@ -251,8 +350,6 @@ function Home() {
 							{pack.note ? <span>{pack.note.split(":")[0]}</span> : null}
 							<span>{!connected ? "reconnecting" : !ha?.configured ? "no Home Assistant" : ha.connected ? "Home Assistant live" : `Home Assistant: ${ha.error ?? "connecting"}`}</span>
 						</div>
-							</>
-						)}
 					</div>
 				) : null}
 			</header>
@@ -261,10 +358,12 @@ function Home() {
 				{widgets.length ? (
 					<Dashboard widgets={widgets} />
 				) : snapshot ? (
-					<div className="empty">
-						<Presence className="hero-orb" mood={mood} level={level} />
+					<div className={`empty${showRecent ? " has-saves" : ""}`}>
+						<button type="button" className="hero-talk" aria-label={mood === "idle" ? "Talk (device microphone)" : "Stop"} onClick={() => window.dispatchEvent(new Event("casa:talk"))}>
+							<Presence className="hero-orb" mood={mood} level={level} />
+						</button>
 						<h2>{greeting()}.</h2>
-						<p>Ask for anything. Ask to see something, and it appears here.</p>
+						<p>{mood === "listening" ? "Listening…" : `${touch ? "Tap" : "Click"} the orb to talk, or type below. Ask to see something, and it appears here.`}</p>
 						<div className="suggest">
 							{SUGGESTIONS.map((s) => (
 								<button key={s} type="button" onClick={() => ask(s)}>
@@ -272,11 +371,32 @@ function Home() {
 								</button>
 							))}
 						</div>
+						{showRecent ? (
+							<section className="recent" aria-labelledby="recent-title">
+								<div className="recent-head">
+									<h3 id="recent-title">Saved sessions</h3>
+									{saves && saves.length > RECENT_SAVES ? (
+										<button type="button" onClick={openSaves}>
+											See all {saves.length}
+										</button>
+									) : null}
+								</div>
+								<div className="recent-list">
+									{saves?.slice(0, RECENT_SAVES).map((s) => (
+										<button key={s.id} type="button" onClick={() => loadSession(s)}>
+											<span className="save-name">{s.name}</span>
+											<span className="recent-meta">{saveDetails(s)}</span>
+										</button>
+									))}
+								</div>
+							</section>
+						) : null}
 					</div>
 				) : null}
 			</main>
 
 			<Chat key={threadId} threadId={threadId} speak={speak} expanded={expanded} onExpand={setExpanded} initialMessages={restored} onMessages={onMessages} />
+			{naming ? <NameSheet suggestions={naming} onSave={saveSession} onClose={() => setNaming(undefined)} /> : null}
 			<Toasts />
 		</div>
 	);

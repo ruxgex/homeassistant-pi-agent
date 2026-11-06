@@ -110,7 +110,8 @@
 :root[data-theme="mono"] .suggest button,
 :root[data-theme="mono"] .seg button,
 :root[data-theme="mono"] .back,
-:root[data-theme="mono"] .outside {
+:root[data-theme="mono"] .outside,
+:root[data-theme="mono"] .new-chat {
 	border-radius: var(--row-radius);
 	backdrop-filter: none;
 	-webkit-backdrop-filter: none;
@@ -118,6 +119,7 @@
 
 :root[data-theme="mono"] .composer,
 :root[data-theme="mono"] .whisper,
+:root[data-theme="mono"] .recent-list button,
 :root[data-theme="mono"] .confirm {
 	border-radius: 12px;
 }
@@ -126,7 +128,8 @@
 	border-radius: var(--row-radius);
 }
 
-:root[data-theme="mono"] .send {
+:root[data-theme="mono"] .send,
+:root[data-theme="mono"] .talk {
 	border-radius: var(--row-radius);
 }
 
