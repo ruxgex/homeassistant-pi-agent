@@ -13,6 +13,8 @@ export const DASHBOARD_INSTRUCTIONS = [
 	"A screen (Casa's web app) shows a live dashboard that you build with the casa_ui tools. Widgets update by themselves as the home changes, and people can tap them to control devices.",
 	"- When the user asks to see, show, monitor, compare or visualize something, or a visual answer clearly helps, build or update the dashboard. Don't change it for plain commands or questions unless asked.",
 	"- First call find_entities to get exact entity ids, then show_dashboard (a new dashboard) or add_widgets (add to or update the current one). Pick the widget kind that suits each entity, give widgets short titles, and use size to make the important ones stand out.",
+	"- For a prediction, simulation, what-if or experiment, read the real data first (history, forecasts), work out the numbers yourself and show them in a plot widget, with one series per scenario. Say they are estimates. Don't create Home Assistant sensors or helpers for this, and don't settle for a table when a line was asked for.",
+	"- When someone asks for a timer, use a timer widget: with a timer entity if find_entities finds a free one, otherwise with props.seconds. The countdown makes no sound, so say so if it matters.",
 	"- Keep what you say short: the screen carries the detail (e.g. \"Here's the living room.\").",
 ].join("\n");
 
@@ -55,6 +57,14 @@ function summary(widgets: Widget[]): string {
 	return widgets.map((w) => `${w.id} (${w.kind}${w.entities.length ? `: ${w.entities.join(", ")}` : ""})`).join("; ");
 }
 
+/** Sending a running countdown again is how Claude edits it, so that alone doesn't start it over. */
+function keepCountdown(widget: Widget, input: WidgetInput, current: readonly Widget[]): Widget {
+	if (widget.kind !== "timer" || widget.entities.length || input.props?.restart === true) return widget;
+	const running = current.find((w) => w.id === widget.id && w.kind === "timer" && !w.entities.length);
+	if (!running || running.props.seconds !== widget.props.seconds) return widget;
+	return { ...widget, props: { ...widget.props, endsAt: running.props.endsAt } };
+}
+
 /** The casa_ui tools: Claude composes the dashboard with these. */
 export function dashboardTools(store: DashboardStore, live?: HaLive): LocalTool[] {
 	const normalizeAll = (inputs: WidgetInput[], taken: Set<string>) => {
@@ -63,7 +73,7 @@ export function dashboardTools(store: DashboardStore, live?: HaLive): LocalTool[
 		for (const [i, input] of inputs.entries()) {
 			const r = normalizeWidget(input, live?.connected ? live : undefined, taken);
 			if (r.widget) {
-				ok.push(r.widget);
+				ok.push(keepCountdown(r.widget, input, store.value.widgets));
 				taken.add(r.widget.id);
 			} else problems.push(`widget ${i + 1} (${input.title ?? input.kind}): ${r.problems.join("; ")}`);
 		}

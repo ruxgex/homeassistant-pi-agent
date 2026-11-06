@@ -213,6 +213,52 @@ a {
 	}
 }
 
+.new-chat {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	height: 32px;
+	padding: 0 12px 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 16px;
+	background: color-mix(in srgb, var(--glass) 60%, transparent);
+	backdrop-filter: blur(10px);
+	color: var(--ink);
+	font-size: 13px;
+	white-space: nowrap;
+	transition:
+		background 0.2s,
+		transform 0.15s ease-out;
+}
+
+.new-chat .icon {
+	width: 16px;
+	height: 16px;
+}
+
+.new-chat:active {
+	transform: scale(0.96);
+}
+
+@media (hover: hover) {
+	.new-chat:hover {
+		background: var(--hover);
+	}
+}
+
+/* Next to a long title or on a phone, the plus is enough; the name stays for screen readers. */
+@media (max-width: 640px) {
+	.new-chat {
+		justify-content: center;
+		width: 32px;
+		padding: 0;
+	}
+
+	.new-chat span {
+		display: none;
+	}
+}
+
 .status {
 	width: 32px;
 	height: 32px;
@@ -223,6 +269,10 @@ a {
 	place-items: center;
 	margin: 0 -8px 0 0;
 	flex: none;
+}
+
+.status .icon {
+	display: none;
 }
 
 .status i {
@@ -276,7 +326,31 @@ a {
 	box-shadow: var(--shadow-lg);
 	display: flex;
 	flex-direction: column;
+	max-height: calc(100dvh - 86px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	animation: pop 0.18s ease-out;
+}
+
+/* Closes the menu on a press anywhere else; only a touch screen also dims the page (see below). */
+.menu-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 29;
+}
+
+/* Over the dock, whose z-index the header would otherwise stay under. */
+.app > header.top.menu-open {
+	z-index: 22;
+}
+
+/* The three a mouse reads as plain rows; on a touch screen they are tiles. */
+.menu-primary {
+	display: contents;
+}
+
+.menu .icon {
+	display: none;
 }
 
 .menu button,
@@ -293,14 +367,70 @@ a {
 	cursor: pointer;
 }
 
-.menu button:hover,
-.menu a:hover,
+@media (hover: hover) {
+	.menu button:hover,
+	.menu a:hover {
+		background: var(--hover);
+	}
+}
+
 .menu button:focus-visible,
 .menu a:focus-visible {
 	background: var(--hover);
 }
 
+.menu button.armed {
+	color: var(--bad);
+	background: color-mix(in srgb, var(--bad) 14%, transparent);
+}
+
+.menu-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding-bottom: 4px;
+}
+
+.menu .menu-head button {
+	align-items: center;
+	justify-content: center;
+	padding: 8px 10px;
+}
+
+.menu .menu-head .icon {
+	display: block;
+}
+
+.menu-head h2 {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.menu-empty {
+	padding: 20px 12px 18px;
+	font-size: 13px;
+	color: var(--ink-3);
+}
+
+.menu-empty p {
+	margin: 0;
+}
+
+.menu-empty p:first-child {
+	margin-bottom: 4px;
+	font-size: 14px;
+	color: var(--ink);
+}
+
+.save-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .menu .check {
+	flex: none;
 	color: var(--ink-3);
 }
 
@@ -317,6 +447,10 @@ a {
 .menu .save-row > button:last-child {
 	flex: none;
 	color: var(--ink-3);
+}
+
+.menu .save-row > button.armed {
+	color: var(--bad);
 }
 
 .menu hr {
@@ -796,6 +930,385 @@ main {
 	font-weight: 500;
 }
 
+.plot-swatch {
+	display: inline-block;
+	width: 18px;
+	height: 6px;
+	margin-right: 7px;
+	vertical-align: middle;
+}
+
+.plot-swatch line,
+.plot-line {
+	fill: none;
+	stroke-width: 2;
+	stroke-linecap: round;
+	vector-effect: non-scaling-stroke;
+}
+
+.plot-line {
+	stroke-linejoin: round;
+}
+
+.plot-area {
+	position: relative;
+	flex: 1;
+	min-height: 48px;
+	margin: 12px 0 0 44px;
+}
+
+.plot-area svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+.plot-grid,
+.plot-now {
+	stroke: var(--ink-3);
+	stroke-width: 1;
+	vector-effect: non-scaling-stroke;
+}
+
+.plot-grid {
+	opacity: 0.25;
+}
+
+.plot-now {
+	opacity: 0.6;
+}
+
+.plot-y {
+	position: absolute;
+	right: calc(100% + 8px);
+	font-size: 11px;
+	color: var(--ink-3);
+	white-space: nowrap;
+}
+
+.plot-when {
+	position: absolute;
+	top: 0;
+	transform: translateX(-50%);
+	font-size: 11px;
+	color: var(--ink-2);
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+.plot-x {
+	display: flex;
+	justify-content: space-between;
+	margin: 6px 0 0 44px;
+	font-size: 11px;
+	color: var(--ink-3);
+	white-space: nowrap;
+}
+
+/* Only the ends and the middle fit a narrow card. */
+.size-s .plot-x span:nth-child(even),
+.size-m .plot-x span:nth-child(even) {
+	display: none;
+}
+
+.plot-note {
+	margin-top: 8px;
+	font-size: 11px;
+	line-height: 1.35;
+	color: var(--ink-2);
+}
+
+/* A column per bar with no gap between them, so the zero line runs unbroken; the bar is narrower. */
+.bars {
+	flex: 1;
+	display: flex;
+	min-height: 48px;
+	margin-top: 8px;
+}
+
+.bar-col {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Room for the value above a bar, and below one that goes under zero. */
+.bar-track {
+	position: relative;
+	flex: 1;
+	margin: 16px 0 6px;
+}
+
+.bars.has-negative .bar-track {
+	margin-bottom: 16px;
+}
+
+.bar-track::after {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	top: var(--zero);
+	height: 1px;
+	background: var(--ink-3);
+	opacity: 0.45;
+}
+
+.bar-fill {
+	position: absolute;
+	left: 50%;
+	width: min(72%, 28px);
+	transform: translateX(-50%);
+	min-height: 2px;
+	border-radius: 4px 4px 0 0;
+	background: var(--bar);
+	transition:
+		height 0.25s ease-out,
+		filter 0.15s;
+}
+
+.bar-fill.down {
+	border-radius: 0 0 4px 4px;
+}
+
+.bar-col.active .bar-fill {
+	filter: brightness(1.2);
+}
+
+.bar-value {
+	position: absolute;
+	inset-inline: 0;
+	padding-block: 2px;
+	text-align: center;
+	font-size: 11px;
+	color: var(--ink-2);
+	white-space: nowrap;
+}
+
+.bar-label {
+	/* Keeps its line when a label is skipped, so the bars don't change height. */
+	min-height: 1.3em;
+	overflow: hidden;
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11px;
+	line-height: 1.3;
+	color: var(--ink-3);
+}
+
+.w-empty {
+	margin-top: auto;
+	font-size: 13px;
+	color: var(--ink-2);
+}
+
+.agenda h5 {
+	margin: 8px 0 2px;
+	font-size: 11.5px;
+	font-weight: 500;
+	color: var(--ink-3);
+}
+
+.agenda section:first-child h5 {
+	margin-top: 0;
+}
+
+.agenda-more {
+	margin: 8px 0 12px;
+	font-size: 11.5px;
+	color: var(--ink-3);
+}
+
+.agenda-event {
+	display: flex;
+	gap: 12px;
+	padding: 3px 0;
+	font-size: 13px;
+}
+
+.agenda section:last-child .agenda-event:last-child {
+	padding-bottom: 12px;
+}
+
+.agenda-when {
+	flex: none;
+	width: 5.4em;
+	white-space: nowrap;
+	color: var(--ink-2);
+	font-variant-numeric: tabular-nums;
+}
+
+.agenda-what {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.agenda-what b,
+.agenda-what small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.agenda-what b {
+	color: var(--ink);
+	font-weight: 500;
+}
+
+.agenda-what small {
+	font-size: 11.5px;
+	color: var(--ink-2);
+}
+
+.w-tasks .w-list {
+	flex: 1;
+}
+
+.w-list li:has(> .task) {
+	padding: 0;
+}
+
+.task {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 34px;
+	padding: 4px 0;
+	border: 0;
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.task > span {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.task small {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--ink-3);
+}
+
+.task small.late {
+	color: var(--ink);
+	font-weight: 500;
+}
+
+.task-box {
+	flex: none;
+	position: relative;
+	width: 18px;
+	height: 18px;
+	border: 1.5px solid var(--ink-3);
+	border-radius: 6px;
+	transition:
+		background 0.15s,
+		border-color 0.15s;
+}
+
+.task:hover .task-box {
+	border-color: var(--ink);
+}
+
+.task.done > span {
+	color: var(--ink-3);
+	text-decoration: line-through;
+}
+
+.task.done .task-box {
+	background: var(--strong);
+	border-color: var(--strong);
+}
+
+.task.done .task-box::after {
+	content: "";
+	position: absolute;
+	left: 5px;
+	top: 1.5px;
+	width: 4px;
+	height: 9px;
+	border: solid var(--on-strong);
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(42deg);
+}
+
+.task-add {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 6px;
+}
+
+.task-add input {
+	flex: 1;
+	min-width: 0;
+	height: 30px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: var(--fill);
+	color: var(--ink);
+	font: inherit;
+	font-size: 13px;
+}
+
+.task-add input::placeholder {
+	color: var(--ink-3);
+}
+
+.task-add input:focus-visible {
+	outline: 1px solid var(--ink-2);
+}
+
+.task-add .round:disabled {
+	opacity: 0.4;
+}
+
+.w-timer .w-orb-value {
+	font-variant-numeric: tabular-nums;
+}
+
+.w-timer.stopped .w-orb-value > span:first-child {
+	color: var(--ink-2);
+}
+
+.w-timer-actions {
+	position: absolute;
+	inset-inline: 10px;
+	bottom: 10px;
+	display: flex;
+	justify-content: space-between;
+}
+
+.w-timer.finished .w-orb-value {
+	animation: timer-done 1.2s ease-in-out infinite;
+}
+
+@keyframes timer-done {
+	50% {
+		opacity: 0.35;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.w-timer.finished .w-orb-value {
+		animation: none;
+	}
+}
+
 .w-when {
 	position: absolute;
 	bottom: 4px;
@@ -1037,6 +1550,21 @@ main {
 	height: min(280px, 64vw) !important;
 }
 
+.hero-talk {
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	touch-action: manipulation;
+	transition: transform 0.15s ease-out;
+}
+
+.hero-talk:active {
+	transform: scale(0.97);
+}
+
 .hero-orb.small {
 	width: 180px !important;
 	height: 180px !important;
@@ -1084,13 +1612,93 @@ main {
 	color: var(--ink);
 }
 
+.recent {
+	width: min(620px, 100%);
+	margin-top: 28px;
+	text-align: left;
+}
+
+.recent-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 32px;
+	margin-bottom: 6px;
+}
+
+.recent-head h3 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink-2);
+}
+
+.recent-head button {
+	padding: 4px 0;
+	font-size: 13px;
+	color: var(--ink-2);
+	background: transparent;
+	border: 0;
+}
+
+.recent-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 8px;
+}
+
+.recent-list button {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+	padding: 12px 14px;
+	text-align: left;
+	text-shadow: var(--pane-text-shadow);
+	background: var(--pane);
+	border: 1px solid var(--pane-line);
+	border-radius: 16px;
+	backdrop-filter: var(--pane-blur);
+	-webkit-backdrop-filter: var(--pane-blur);
+	transition:
+		transform 0.15s ease-out,
+		background 0.2s ease-out,
+		border-color 0.2s ease-out;
+}
+
+@media (hover: hover) {
+	.recent-list button:hover {
+		background: var(--pane-hover);
+		border-color: var(--pane-line-hover);
+	}
+
+	.recent-head button:hover {
+		color: var(--ink);
+	}
+}
+
+.recent-list button:active {
+	transform: scale(0.98);
+}
+
+.recent-list .save-name {
+	max-width: 100%;
+	font-size: 14.5px;
+}
+
+.recent-meta {
+	font-size: 12.5px;
+	color: var(--pane-ink-2);
+}
+
 /* ── dock: whisper, confirmations, composer ───────────────── */
 
 .dock {
 	position: fixed;
 	z-index: 20;
 	left: 50%;
-	bottom: max(22px, env(safe-area-inset-bottom));
+	bottom: calc(max(22px, env(safe-area-inset-bottom)) + var(--kb, 0px));
 	transform: translateX(-50%);
 	width: min(680px, calc(100% - 32px));
 	display: flex;
@@ -1206,9 +1814,11 @@ main {
 	animation: content-in 0.4s ease-out;
 }
 
-.whisper:hover {
-	background: var(--pane-hover);
-	border-color: var(--pane-line-hover);
+@media (hover: hover) {
+	.whisper:hover {
+		background: var(--pane-hover);
+		border-color: var(--pane-line-hover);
+	}
 }
 
 .whisper:focus-visible {
@@ -1220,8 +1830,10 @@ main {
 	opacity: 0.28;
 }
 
-.whisper.faded:hover {
-	opacity: 1;
+@media (hover: hover) {
+	.whisper.faded:hover {
+		opacity: 1;
+	}
 }
 
 .w-user {
@@ -1422,6 +2034,131 @@ main {
 	color: var(--ink-3);
 	text-align: center;
 	margin-top: 20vh;
+}
+
+/* ── naming a session ─────────────────────────────────────── */
+
+.icon {
+	width: 22px;
+	height: 22px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.icon .filled {
+	fill: currentColor;
+	stroke: none;
+}
+
+.name-sheet {
+	width: min(440px, calc(100% - 32px));
+	max-height: calc(100dvh - var(--kb, 0px) - 32px);
+	padding: 0;
+	overflow-y: auto;
+	color: var(--ink);
+	background: var(--glass-strong);
+	border: 1px solid var(--line);
+	border-radius: 20px;
+	box-shadow: var(--shadow-lg);
+	backdrop-filter: blur(28px) saturate(160%);
+	-webkit-backdrop-filter: blur(28px) saturate(160%);
+}
+
+.name-sheet[open] {
+	animation: pop 0.18s ease-out;
+}
+
+.name-sheet::backdrop {
+	background: var(--scrim);
+}
+
+.name-sheet form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 20px;
+}
+
+.name-sheet h2 {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	outline: 0;
+}
+
+.name-sheet input {
+	width: 100%;
+	height: 44px;
+	padding: 0 14px;
+	color: var(--ink);
+	background: var(--fill);
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	outline: 0;
+}
+
+.name-sheet input:focus {
+	border-color: var(--focus);
+}
+
+.name-sheet .error {
+	margin: 0;
+	font-size: 13px;
+	color: var(--bad);
+}
+
+.name-suggest {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.name-suggest button {
+	max-width: 100%;
+	min-height: 32px;
+	padding: 4px 12px;
+	overflow: hidden;
+	color: var(--ink-2);
+	font-size: 13px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	background: var(--fill);
+	border: 1px solid var(--line);
+	border-radius: 999px;
+}
+
+.name-suggest button[aria-pressed="true"] {
+	color: var(--ink);
+	background: var(--fill-on);
+}
+
+.name-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.name-actions button {
+	min-height: 40px;
+	padding: 0 18px;
+	background: var(--fill);
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+
+.name-actions .primary {
+	color: var(--on-primary);
+	font-weight: 600;
+	background: var(--primary);
+	border-color: transparent;
+}
+
+.name-actions .primary:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 
 /* Top right, under the header: at the bottom they covered the reply and the composer. */
@@ -1725,5 +2462,390 @@ main {
 	*::after {
 		animation-duration: 0.01ms !important;
 		transition-duration: 0.01ms !important;
+	}
+}
+
+/* ── touch ────────────────────────────────────────────────── */
+
+/* A finger needs about 48px, a press it can feel, and no text selection or callout on a long press. */
+@media (pointer: coarse) {
+	.top {
+		padding-top: max(20px, env(safe-area-inset-top));
+	}
+
+	.composer,
+	.status,
+	.outside,
+	.new-chat,
+	.suggest button,
+	.hero-talk,
+	.recent button,
+	.confirm-actions button,
+	.menu button,
+	.menu a,
+	.name-sheet button {
+		touch-action: manipulation;
+		-webkit-touch-callout: none;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
+	.composer input,
+	.name-sheet input {
+		user-select: text;
+		-webkit-user-select: text;
+	}
+
+	.outside {
+		height: 48px;
+		padding: 0 16px;
+		align-items: center;
+		border-radius: 24px;
+		line-height: normal;
+	}
+
+	.new-chat {
+		height: 48px;
+		padding: 0 18px 0 13px;
+		gap: 7px;
+		font-size: 14.5px;
+		border-radius: 24px;
+	}
+
+	.new-chat .icon {
+		width: 22px;
+		height: 22px;
+	}
+
+	.status {
+		position: relative;
+		width: 48px;
+		height: 48px;
+		margin: 0;
+		color: var(--ink);
+		background: color-mix(in srgb, var(--glass) 60%, transparent);
+		border: 1px solid var(--line);
+		backdrop-filter: blur(10px);
+		-webkit-backdrop-filter: blur(10px);
+		transition: transform 0.15s ease-out;
+	}
+
+	.status:active {
+		transform: scale(0.94);
+	}
+
+	.status .icon {
+		display: block;
+	}
+
+	.status i {
+		position: absolute;
+		top: 7px;
+		right: 7px;
+	}
+
+	.suggest button {
+		min-height: 48px;
+		padding: 8px 18px;
+		font-size: 14px;
+	}
+
+	.suggest button:active {
+		transform: scale(0.98);
+	}
+
+	.confirm {
+		padding: 10px 10px 10px 18px;
+	}
+
+	.confirm-actions button {
+		min-height: 48px;
+		padding: 0 20px;
+		font-size: 15px;
+	}
+
+	.recent-head button {
+		min-height: 44px;
+		padding: 0 4px;
+		font-size: 14px;
+	}
+
+	.recent-list button {
+		justify-content: center;
+		min-height: 68px;
+	}
+
+	/* the composer */
+
+	.composer {
+		height: 68px;
+		padding: 0 9px 0 10px;
+		gap: 10px;
+		border-radius: 22px;
+	}
+
+	.composer-orb,
+	.orb-mini {
+		width: 44px !important;
+		height: 44px !important;
+	}
+
+	/* Under 16px, iOS zooms the page in when a field takes focus. */
+	.composer input {
+		font-size: 17px;
+	}
+
+	.send,
+	.talk {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 50px;
+		height: 50px;
+		padding: 0;
+		border: 0;
+		border-radius: 15px;
+		transition:
+			transform 0.15s ease-out,
+			background 0.2s ease-out,
+			color 0.2s ease-out;
+	}
+
+	.send:hover {
+		filter: none;
+		transform: none;
+	}
+
+	.send:active,
+	.talk:active {
+		transform: scale(0.92);
+	}
+
+	.talk {
+		position: relative;
+		color: var(--ink);
+		background: var(--fill-on);
+	}
+
+	.talk .icon {
+		width: 25px;
+		height: 25px;
+	}
+
+	.talk:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+
+	.talk.busy {
+		color: var(--on-primary);
+		background: var(--primary);
+	}
+
+	/* The ring follows the microphone level: it shows the room is actually being heard. */
+	.talk.listening::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		border: 2px solid var(--primary);
+		opacity: calc(0.35 + var(--level, 0) * 0.65);
+		transform: scale(calc(1.05 + var(--level, 0) * 0.14));
+		transition:
+			transform 0.1s linear,
+			opacity 0.1s linear;
+		pointer-events: none;
+	}
+
+	/* the menu, as a sheet near the thumbs */
+
+	.menu-scrim {
+		background: var(--scrim);
+		animation: scrim-in 0.18s ease-out;
+	}
+
+	.menu {
+		position: fixed;
+		top: auto;
+		left: 0;
+		right: 0;
+		bottom: max(12px, env(safe-area-inset-bottom));
+		width: min(560px, calc(100% - 24px));
+		margin: 0 auto;
+		max-height: calc(100dvh - 72px);
+		padding: 12px;
+		border-radius: 24px;
+		animation: sheet-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.menu button,
+	.menu a {
+		align-items: center;
+		min-height: 52px;
+		padding: 8px 14px;
+		font-size: 15.5px;
+		border-radius: 14px;
+		transition:
+			transform 0.12s ease-out,
+			background 0.15s ease-out;
+	}
+
+	.menu button:active,
+	.menu a:active {
+		background: var(--fill-on);
+		transform: scale(0.985);
+	}
+
+	.menu-primary {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+
+	.menu .menu-primary button {
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		min-height: 100px;
+		padding: 14px;
+		font-size: 14.5px;
+		line-height: 1.25;
+		background: var(--fill);
+		border: 1px solid var(--line);
+		border-radius: 18px;
+	}
+
+	.menu .menu-primary button:active {
+		background: var(--fill-on);
+	}
+
+	.menu .menu-primary button.armed {
+		background: color-mix(in srgb, var(--bad) 14%, transparent);
+		border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+	}
+
+	.menu .icon {
+		display: block;
+	}
+
+	/* the saved sessions */
+
+	.menu-head {
+		padding-bottom: 8px;
+	}
+
+	.menu .menu-head button {
+		width: 48px;
+		min-height: 48px;
+		padding: 0;
+	}
+
+	.menu-head h2 {
+		font-size: 17px;
+	}
+
+	.menu .save-row {
+		align-items: stretch;
+		gap: 4px;
+	}
+
+	.menu .save-row > button:first-child {
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 2px;
+		min-height: 64px;
+	}
+
+	.save-name {
+		max-width: 100%;
+	}
+
+	.menu .save-row .check {
+		font-size: 13px;
+	}
+
+	.menu .save-row > .save-delete {
+		justify-content: center;
+		min-width: 52px;
+		font-size: 20px;
+	}
+
+	.menu .save-row > .save-delete.armed {
+		padding: 0 16px;
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	.menu-empty {
+		padding: 28px 14px;
+		text-align: center;
+		font-size: 14px;
+	}
+
+	.menu-empty p:first-child {
+		font-size: 16px;
+	}
+
+	/* naming: at the bottom, and above the keyboard while it is open */
+
+	.name-sheet {
+		width: min(560px, calc(100% - 24px));
+		margin-block: auto calc(max(12px, env(safe-area-inset-bottom)) + var(--kb, 0px));
+		border-radius: 24px;
+	}
+
+	.name-sheet form {
+		gap: 16px;
+		padding: 22px;
+	}
+
+	.name-sheet h2 {
+		font-size: 18px;
+	}
+
+	.name-sheet input {
+		height: 54px;
+		font-size: 17px;
+		border-radius: 14px;
+	}
+
+	.name-suggest button {
+		min-height: 44px;
+		padding: 4px 16px;
+		font-size: 14.5px;
+	}
+
+	.name-actions button {
+		flex: 1;
+		min-height: 52px;
+		font-size: 16px;
+		border-radius: 14px;
+	}
+
+	.name-actions button:active {
+		transform: scale(0.98);
+	}
+}
+
+@keyframes sheet-in {
+	from {
+		opacity: 0;
+		transform: translateY(16px);
+	}
+}
+
+@keyframes scrim-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@media (pointer: coarse) and (max-width: 640px) {
+	.new-chat {
+		width: 48px;
+		padding: 0;
 	}
 }

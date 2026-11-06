@@ -1,7 +1,10 @@
 /** A made-up home for the screens that show widgets without a server: the component library and the theme picker. */
 import { useEffect } from "react";
+import { haDuration, timerProgress } from "./widgets/format";
+import type { CalendarEvent, TodoItem } from "./api";
 import { type EntityState, endDemo, getLiveEntity as liveEntity, type LiveSnapshot, setDemoEntity, setDemoSnapshot, type Widget } from "./live";
 
+const HOUR = 3600_000;
 const iso = () => new Date().toISOString();
 const e = (entity_id: string, state: string, name: string, extra: Partial<EntityState> = {}): EntityState => ({
 	entity_id,
@@ -37,7 +40,38 @@ const ENTITIES: EntityState[] = [
 	e("scene.movie", "scening", "Movie night"),
 	e("scene.dinner", "scening", "Dinner"),
 	e("scene.relax", "scening", "Relax"),
+	e("calendar.family", "off", "Family"),
+	e("todo.shopping", "3", "Shopping list"),
+	e("timer.pasta", "active", "Pasta", { attributes: { duration: "0:10:00", remaining: "0:10:00", finishes_at: new Date(Date.now() + 7 * 60_000).toISOString() } }),
 ];
+
+const at = (days: number, hour: number, minute = 0) => {
+	const d = new Date();
+	d.setDate(d.getDate() + days);
+	d.setHours(hour, minute, 0, 0);
+	return d;
+};
+const dateOnly = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Later today, however late the gallery is opened. */
+const soon = (hours: number) => new Date(Date.now() + hours * HOUR);
+
+export const demoEvents = (): CalendarEvent[] => [
+	{ calendar: "calendar.family", summary: "Heating service", start: soon(1).toISOString(), end: soon(2).toISOString(), location: "Boiler room" },
+	{ calendar: "calendar.family", summary: "Bins out", start: dateOnly(at(1, 0)), end: dateOnly(at(2, 0)) },
+	{ calendar: "calendar.family", summary: "Dinner with Sam", start: at(1, 19, 30).toISOString(), end: at(1, 22).toISOString() },
+	{ calendar: "calendar.family", summary: "Swimming lesson", start: at(3, 16).toISOString(), end: at(3, 17).toISOString(), location: "Town pool" },
+];
+
+export const demoTasks = (): TodoItem[] => [
+	{ uid: "1", summary: "Oat milk", status: "needs_action" },
+	{ uid: "2", summary: "Descale the coffee machine", status: "needs_action", due: dateOnly(at(-1, 0)) },
+	{ uid: "3", summary: "Replace hall bulb", status: "needs_action", due: dateOnly(at(2, 0)) },
+	{ uid: "4", summary: "Pay the water bill", status: "completed" },
+];
+
+/** A car charging over the next 12 hours, in two ways, after the morning's real readings. */
+const planned = (hours: number[], values: number[]): [number, number][] => hours.map((h, i) => [Date.now() + h * HOUR, values[i]]);
 
 const WIDGETS: Widget[] = [
 	{ id: "weather", kind: "weather", entities: ["weather.home"], size: "m", props: {} },
@@ -46,6 +80,50 @@ const WIDGETS: Widget[] = [
 	{ id: "living-lights", kind: "light", title: "Living room", entities: ["light.ceiling", "light.shelf", "light.reading"], size: "m", props: {} },
 	{ id: "power", kind: "stat", entities: ["sensor.power"], size: "m", props: { hours: 24 } },
 	{ id: "temps", kind: "chart", title: "Temperatures", entities: ["sensor.living_temp", "sensor.bedroom_temp", "sensor.outdoor_temp"], size: "l", props: { hours: 24 } },
+	{
+		id: "ev",
+		kind: "plot",
+		title: "Car charge",
+		entities: [],
+		size: "l",
+		props: {
+			xType: "time",
+			unit: "%",
+			computedAt: Date.now(),
+			assumptions: "60 kWh battery, 7 kW charger, 80% by morning, night rate from 23:00.",
+			series: [
+				{ label: "So far", kind: "actual", points: planned([-4, -2, 0], [52, 46, 41]) },
+				{ label: "Charge now", kind: "simulated", points: planned([0, 3, 6, 12], [41, 76, 80, 80]) },
+				{ label: "Charge tonight", kind: "simulated", points: planned([0, 5, 8, 12], [41, 41, 76, 80]) },
+			],
+		},
+	},
+	{
+		id: "energy",
+		kind: "bar",
+		title: "Energy this week",
+		entities: [],
+		size: "m",
+		props: {
+			unit: "kWh",
+			source: "actual",
+			computedAt: Date.now(),
+			bars: [
+				{ label: "Mon", value: 11.2 },
+				{ label: "Tue", value: 9.4 },
+				{ label: "Wed", value: 13.8 },
+				{ label: "Thu", value: 8.1 },
+				{ label: "Fri", value: 10.6 },
+				{ label: "Sat", value: 15.3 },
+				{ label: "Sun", value: 14.2 },
+			],
+		},
+	},
+	{ id: "agenda", kind: "calendar", entities: ["calendar.family"], size: "l", props: {} },
+	{ id: "shopping", kind: "tasks", entities: ["todo.shopping"], size: "l", props: {} },
+	{ id: "pasta", kind: "timer", entities: ["timer.pasta"], size: "s", props: {} },
+	{ id: "tea", kind: "timer", title: "Tea", entities: [], size: "s", props: { seconds: 45, endsAt: Date.now() + 45_000 } },
+	{ id: "rooms", kind: "bar", title: "Rooms now", entities: ["sensor.living_temp", "sensor.bedroom_temp", "sensor.outdoor_temp"], size: "m", props: {} },
 	{ id: "thermostat", kind: "climate", entities: ["climate.living"], size: "m", props: {} },
 	{ id: "music", kind: "media", entities: ["media_player.living"], size: "m", props: {} },
 	{ id: "blinds", kind: "cover", entities: ["cover.bedroom"], size: "s", props: {} },
@@ -93,6 +171,9 @@ export function useDemoHome(): void {
 			else if (service === "set_temperature") setDemoEntity(entity, { attributes: { ...a, temperature: data.temperature } });
 			else if (service === "set_cover_position") setDemoEntity(entity, { attributes: { ...a, current_position: data.position } });
 			else if (service === "open_cover" || service === "close_cover") setDemoEntity(entity, { state: service === "open_cover" ? "open" : "closed", attributes: { ...a, current_position: service === "open_cover" ? 100 : 0 } });
+			else if (entity.startsWith("timer.") && service === "start") setDemoEntity(entity, { state: "active", attributes: { ...a, finishes_at: new Date(Date.now() + timerProgress(cur, Date.now()).left).toISOString() } });
+			else if (entity.startsWith("timer.") && service === "pause") setDemoEntity(entity, { state: "paused", attributes: { ...a, remaining: haDuration(timerProgress(cur, Date.now()).left) } });
+			else if (entity.startsWith("timer.") && service === "cancel") setDemoEntity(entity, { state: "idle" });
 			else if (service === "media_play_pause") setDemoEntity(entity, { state: cur.state === "playing" ? "paused" : "playing" });
 		};
 		window.addEventListener("casa:demo-service", onService);

@@ -1,9 +1,11 @@
-import { type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api";
+import { type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { api, type CalendarResult, type TodoItem } from "../api";
 import { isDaytime, useClockDay } from "../clock";
 import { type EntityState, setOptimistic, useEntities, useEntity, useLive, type Widget } from "../live";
+import { demoEvents, demoTasks } from "../demo";
+import { LoadGate } from "./load-gate";
 import { usePack } from "../themes/store";
-import { clamp01, fmtNumber, fmtState, isOn, lightColor, normalise, num, rangeFor, relTime, rgbToHex, shortName, UNAVAILABLE } from "./format";
+import { agenda, clamp01, dayLabel, fmtCountdown, fmtNumber, fmtState, haDuration, isOn, lightColor, normalise, num, parseHaDate, rangeFor, relTime, rgbToHex, shortName, timerProgress, UNAVAILABLE, taskId, visibleDone } from "./format";
 
 /** A theme's exit may never finish (an offscreen shader doesn't draw): the widget goes anyway. */
 const EXIT_LIMIT_MS = 1500;
@@ -603,6 +605,453 @@ function NoteWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 	);
 }
 
+// ── plot: numbers the agent worked out ─────────────────────────────────────
+
+interface PlotSeries {
+	label: string;
+	kind: "actual" | "forecast" | "simulated";
+	points: [number, number][];
+}
+
+/** What isn't real is dashed, in a pattern per series, so scenarios differ in every theme. */
+const PLOT_DASHES = ["6 4", "2 4", "10 4 2 4", "1 5"];
+const plotDash = (s: PlotSeries, i: number) => (s.kind === "actual" ? undefined : PLOT_DASHES[i % PLOT_DASHES.length]);
+const PLOT_TICKS = [0, 0.25, 0.5, 0.75, 1];
+
+/** A series' value at `x`, or undefined outside the span it covers. */
+function plotValue(points: [number, number][], x: number): number | undefined {
+	for (let i = 1; i < points.length; i++) {
+		const [x0, y0] = points[i - 1];
+		const [x1, y1] = points[i];
+		if (x >= x0 && x <= x1) return x1 === x0 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+	}
+	return undefined;
+}
+
+function PlotWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+	const { panels, seriesColors } = usePack();
+	const { CardPanel } = panels;
+	const series = (widget.props.series ?? []) as PlotSeries[];
+	const isTime = widget.props.xType === "time";
+	const unit = typeof widget.props.unit === "string" ? widget.props.unit : "";
+	const xs = series.flatMap((s) => s.points.map((p) => p[0]));
+	const ys = series.flatMap((s) => s.points.map((p) => p[1]));
+	const x0 = xs.length ? Math.min(...xs) : 0;
+	const x1 = xs.length ? Math.max(...xs) : 1;
+	const low = ys.length ? Math.min(...ys) : 0;
+	const high = ys.length ? Math.max(...ys) : 1;
+	// A little room above and below, so a line at its extreme isn't drawn on the card's edge.
+	const pad = (high - low || Math.abs(high) || 1) * 0.08;
+	const y0 = low - pad;
+	const y1 = high + pad;
+	const toX = (x: number) => (x1 > x0 ? ((x - x0) / (x1 - x0)) * 100 : 0);
+	const toY = (y: number) => (1 - (y - y0) / (y1 - y0)) * 100;
+	const fmtX = (x: number) => {
+		if (!isTime) return fmtNumber(x);
+		const hm: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+		return new Date(x).toLocaleString(undefined, x1 - x0 > 36 * 3600_000 ? { weekday: "short", ...hm } : hm);
+	};
+	const colors = series.map((_, i) => (i === 0 && widget.accent ? widget.accent : seriesColors[i % seriesColors.length]));
+	const area = useRef<HTMLDivElement>(null);
+	const [hover, setHover] = useState<number>();
+	const onMove = (e: RPointerEvent) => {
+		const r = area.current?.getBoundingClientRect();
+		if (r?.width) setHover(x0 + clamp01((e.clientX - r.left) / r.width) * (x1 - x0));
+	};
+	const kinds = new Set(series.map((s) => s.kind));
+	const badge = kinds.has("simulated") ? "Simulated" : kinds.has("forecast") ? "Forecast" : "";
+	const computedAt = Number(widget.props.computedAt);
+	const sub = [
+		badge,
+		Number.isFinite(computedAt) ? new Date(computedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "",
+		isTime ? "" : widget.props.xLabel,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const now = Date.now();
+	return (
+		<CardPanel {...c} accent={widget.accent} tone="entities" onPointerMove={onMove} onPointerLeave={() => setHover(undefined)}>
+			<div className="w-fill w-plot">
+				<Title sub={sub}>{widget.title ?? "Plot"}</Title>
+				<div className="w-legend">
+					{series.map((s, i) => {
+						const val = hover === undefined ? s.points.at(-1)?.[1] : plotValue(s.points, hover);
+						return (
+							<span key={s.label} className="legend-item">
+								<svg className="plot-swatch" viewBox="0 0 18 6" aria-hidden="true">
+									<line x1="0" x2="18" y1="3" y2="3" style={{ stroke: colors[i] }} strokeDasharray={plotDash(s, i)} />
+								</svg>
+								{s.label}
+								<b>
+									{fmtNumber(val)}
+									{unit && val !== undefined ? ` ${unit}` : ""}
+								</b>
+							</span>
+						);
+					})}
+				</div>
+				<div className="plot-area" ref={area}>
+					<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={widget.title ?? "Plot"}>
+						{[25, 50, 75].map((y) => (
+							<line key={y} className="plot-grid" x1="0" x2="100" y1={y} y2={y} />
+						))}
+						{isTime && now > x0 && now < x1 ? <line className="plot-now" x1={toX(now)} x2={toX(now)} y1="0" y2="100" /> : null}
+						{series.map((s, i) => (
+							<polyline
+								key={s.label}
+								className="plot-line"
+								points={s.points.map(([x, y]) => `${toX(x).toFixed(2)},${toY(y).toFixed(2)}`).join(" ")}
+								style={{ stroke: colors[i] }}
+								strokeDasharray={plotDash(s, i)}
+							/>
+						))}
+						{hover !== undefined ? <line className="plot-now" x1={toX(hover)} x2={toX(hover)} y1="0" y2="100" /> : null}
+					</svg>
+					<span className="plot-y" style={{ top: 0 }}>
+						{fmtNumber(high)}
+						{unit ? ` ${unit}` : ""}
+					</span>
+					<span className="plot-y" style={{ bottom: 0 }}>
+						{fmtNumber(low)}
+						{unit ? ` ${unit}` : ""}
+					</span>
+					{hover !== undefined ? (
+						<span className="plot-when" style={{ left: `clamp(24px, ${toX(hover)}%, calc(100% - 24px))` }}>
+							{fmtX(hover)}
+						</span>
+					) : null}
+				</div>
+				<div className="plot-x">
+					{PLOT_TICKS.map((t) => (
+						<span key={t}>{fmtX(x0 + t * (x1 - x0))}</span>
+					))}
+				</div>
+				{typeof widget.props.assumptions === "string" ? <div className="plot-note">{widget.props.assumptions}</div> : null}
+			</div>
+		</CardPanel>
+	);
+}
+
+// ── bar chart ──────────────────────────────────────────────────────────────
+
+/** Roughly how wide a column must be to carry its axis label, and its value on top. */
+const BAR_LABEL_PX = 36;
+const BAR_VALUE_PX = 44;
+
+function BarWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+	const { panels, seriesColors } = usePack();
+	const { CardPanel } = panels;
+	const states = useEntities(widget.entities);
+	const live = widget.entities.length > 0;
+	const area = states[0]?.area;
+	const given = (widget.props.bars ?? []) as { label: string; value: number }[];
+	const rows: { label: string; value?: number }[] = live ? states.map((s, i) => ({ label: shortName(s, area) || widget.entities[i], value: num(s) })) : given;
+	const unit: string = (live ? states[0]?.unit : widget.props.unit) ?? "";
+	const withUnit = (v?: number) => `${fmtNumber(v)}${unit && v !== undefined ? ` ${unit}` : ""}`;
+	// Bars always start at zero: a shorter bar has to mean a smaller amount.
+	const values = rows.flatMap((r) => (r.value === undefined ? [] : [r.value]));
+	const high = Math.max(0, ...values);
+	const low = Math.min(0, ...values);
+	const span = high - low || 1;
+	const zero = (high / span) * 100;
+
+	const plot = useRef<HTMLDivElement>(null);
+	const [width, setWidth] = useState(0);
+	useEffect(() => {
+		const el = plot.current;
+		if (!el) return;
+		const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
+	const column = width / Math.max(rows.length, 1);
+	const labelEvery = column ? Math.ceil(BAR_LABEL_PX / column) : 1;
+	const [hover, setHover] = useState<number>();
+	const active = hover === undefined ? undefined : rows[hover];
+
+	const source = widget.props.source;
+	const computedAt = Number(widget.props.computedAt);
+	const about = [
+		source === "simulated" ? "Simulated" : source === "forecast" ? "Forecast" : "",
+		!live && Number.isFinite(computedAt) ? new Date(computedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "",
+		unit,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	return (
+		<CardPanel {...c} accent={widget.accent} tone="entities">
+			<div className="w-fill w-bars" style={{ "--bar": widget.accent ?? seriesColors[0] } as CSSProperties}>
+				<Title sub={active ? `${active.label} · ${withUnit(active.value)}` : about}>{widget.title ?? "Comparison"}</Title>
+				<div className={`bars${low < 0 ? " has-negative" : ""}`} ref={plot} role="img" aria-label={rows.map((r) => `${r.label} ${withUnit(r.value)}`).join(", ")}>
+					{rows.map((r, i) => {
+						const size = r.value === undefined ? 0 : (Math.abs(r.value) / span) * 100;
+						const down = r.value !== undefined && r.value < 0;
+						const edge = down ? { top: `${zero}%`, height: `${size}%` } : { bottom: `${100 - zero}%`, height: `${size}%` };
+						return (
+							<div key={r.label} className={`bar-col${i === hover ? " active" : ""}`} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(undefined)}>
+								<div className="bar-track" style={{ "--zero": `${zero}%` } as CSSProperties}>
+									{r.value ? <i className={`bar-fill${down ? " down" : ""}`} style={edge} /> : null}
+									{column >= BAR_VALUE_PX ? (
+										<span className="bar-value" style={down ? { top: `${zero + size}%` } : { bottom: `${100 - zero + size}%` }}>
+											{fmtNumber(r.value)}
+										</span>
+									) : null}
+								</div>
+								<span className="bar-label">{i % labelEvery === 0 ? r.label : ""}</span>
+							</div>
+						);
+					})}
+				</div>
+				{typeof widget.props.assumptions === "string" ? <div className="plot-note">{widget.props.assumptions}</div> : null}
+			</div>
+		</CardPanel>
+	);
+}
+
+// ── calendar and tasks: read from Home Assistant on demand ─────────────────
+
+/** Data that isn't part of the live state: fetched when `key` changes and every few minutes. */
+function useRemote<T>(load: () => Promise<T>, key: string, demo?: () => T) {
+	const [value, setValue] = useState<T | undefined>(demo);
+	const [failed, setFailed] = useState(false);
+	const gate = useRef(new LoadGate()).current;
+	const reload = () => {
+		if (demo) return;
+		const mine = gate.startLoad();
+		load()
+			.then((v) => {
+				if (!gate.isCurrent(mine)) return;
+				setValue(v);
+				setFailed(false);
+			})
+			.catch((err) => {
+				console.warn(err);
+				if (gate.isCurrent(mine)) setFailed(true);
+			});
+	};
+	/** Show a change at once, make it, then read the real state again. */
+	const change = async (optimistic: (current: T | undefined) => T, action: () => Promise<unknown>) => {
+		gate.startChange();
+		setValue(optimistic);
+		try {
+			await action();
+		} finally {
+			if (gate.endChange()) reload();
+		}
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed by what is loaded
+	useEffect(() => {
+		reload();
+		const timer = window.setInterval(reload, 5 * 60_000);
+		return () => clearInterval(timer);
+	}, [key]);
+	return { value, failed, change };
+}
+
+/** The current time, updated every `every` ms; pass 0 when nothing depends on it. */
+function useNow(every: number): number {
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		if (!every) return;
+		setNow(Date.now());
+		const timer = window.setInterval(() => setNow(Date.now()), every);
+		return () => clearInterval(timer);
+	}, [every]);
+	return now;
+}
+
+function CalendarWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { CardPanel } = usePack().panels;
+	const states = useEntities(widget.entities);
+	const days = Number(widget.props.days) || 7;
+	const now = useNow(60_000);
+	// A calendar's state flips when an event starts or ends, which is a good moment to read it again.
+	const key = `${widget.entities.join(",")}|${days}|${states.map((s) => s?.state).join(",")}`;
+	const { value, failed } = useRemote<CalendarResult>(() => api.calendar(widget.entities, days), key, demo ? () => ({ events: demoEvents(), truncated: false }) : undefined);
+	const groups = agenda(value?.events ?? [], new Date(now));
+	const several = widget.entities.length > 1;
+	const nameOf = (id: string) => states[widget.entities.indexOf(id)]?.name ?? id;
+	const sub = several ? `${widget.entities.length} calendars` : widget.title ? states[0]?.name : undefined;
+	return (
+		<CardPanel {...c} accent={widget.accent} tone="entities">
+			<div className="w-fill">
+				<Title sub={sub}>{widget.title ?? (several ? "Calendar" : (states[0]?.name ?? "Calendar"))}</Title>
+				{value === undefined ? (
+					<div className="w-empty">{failed ? "Couldn't read the calendar" : ""}</div>
+				) : !groups.length ? (
+					<div className="w-empty">{`Nothing in the next ${days === 1 ? "day" : `${days} days`}`}</div>
+				) : (
+					<div className="w-list agenda">
+						{groups.map((g) => (
+							<section key={g.day}>
+								<h5>{g.day}</h5>
+								{g.entries.map(({ event, when }) => {
+									const meta = [several ? nameOf(event.calendar) : "", event.location].filter(Boolean).join(" · ");
+									return (
+										<div key={`${event.calendar}|${event.start}|${event.summary}`} className="agenda-event">
+											<span className="agenda-when">{when}</span>
+											<span className="agenda-what">
+												<b>{event.summary}</b>
+												{meta ? <small>{meta}</small> : null}
+											</span>
+										</div>
+									);
+								})}
+							</section>
+						))}
+						{value.truncated ? <p className="agenda-more">{`There are more events than fit here: this list stops at ${groups.at(-1)?.day}.`}</p> : null}
+					</div>
+				)}
+			</div>
+		</CardPanel>
+	);
+}
+
+/** Completed tasks kept in view: lists often hold years of them. */
+const MAX_DONE_SHOWN = 5;
+
+function TasksWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { CardPanel } = usePack().panels;
+	const id = widget.entities[0];
+	const s = useEntity(id);
+	// The list's state is its number of open tasks, so it changes when someone ticks one elsewhere.
+	const { value, failed, change } = useRemote<TodoItem[]>(() => api.todo(id), `${id}|${s?.state}`, demo ? demoTasks : undefined);
+	const [draft, setDraft] = useState("");
+	const items = value ?? [];
+	const open = items.filter((t) => t.status !== "completed");
+	const tickedHere = useRef(new Set<string>()).current;
+	const done = visibleDone(items, tickedHere, MAX_DONE_SHOWN);
+	const tick = (task: TodoItem) => {
+		const status = task.status === "completed" ? "needs_action" : "completed";
+		if (status === "completed") tickedHere.add(taskId(task));
+		else tickedHere.delete(taskId(task));
+		void change(
+			(current) => (current ?? []).map((t) => (taskId(t) === taskId(task) ? { ...t, status } : t)),
+			() => call(id, "update_item", { item: taskId(task), status }, demo),
+		);
+	};
+	const add = async (e: FormEvent) => {
+		e.preventDefault();
+		const summary = draft.trim();
+		if (!summary) return;
+		setDraft("");
+		await change(
+			(current) => [...(current ?? []), { summary, status: "needs_action" }],
+			() => call(id, "add_item", { item: summary }, demo),
+		);
+	};
+	const today = new Date();
+	today.setHours(0, 0, 0, 0);
+	const row = (t: TodoItem) => {
+		const due = t.due ? parseHaDate(t.due) : undefined;
+		const late = !!due && t.status !== "completed" && due < today;
+		return (
+			<li key={taskId(t)}>
+				<button type="button" className={`task${t.status === "completed" ? " done" : ""}`} role="checkbox" aria-checked={t.status === "completed"} onClick={() => tick(t)}>
+					<i className="task-box" aria-hidden="true" />
+					<span>{t.summary}</span>
+					{due && t.status !== "completed" ? <small className={late ? "late" : ""}>{late ? `Overdue · ${dayLabel(due)}` : dayLabel(due)}</small> : null}
+				</button>
+			</li>
+		);
+	};
+	const sub = value === undefined ? "" : open.length ? `${open.length} to do` : "All done";
+	return (
+		<CardPanel {...c} accent={widget.accent} tone="entities">
+			<div className="w-fill w-tasks">
+				<Title sub={sub}>{widget.title ?? s?.name ?? "Tasks"}</Title>
+				{value === undefined && failed ? (
+					<div className="w-empty">Couldn't read this list</div>
+				) : (
+					<ul className="w-list">
+						{open.map(row)}
+						{done.map(row)}
+					</ul>
+				)}
+				<form className="task-add" onSubmit={add}>
+					<input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add a task" aria-label={`Add to ${widget.title ?? s?.name ?? "the list"}`} maxLength={255} />
+					<button type="submit" className="round" aria-label="Add" disabled={!draft.trim()}>
+						+
+					</button>
+				</form>
+			</div>
+		</CardPanel>
+	);
+}
+
+// ── timer ──────────────────────────────────────────────────────────────────
+
+/** A countdown Claude started: it has a fixed end and nothing to control. */
+function CountdownWidget({ widget, ...c }: WidgetViewProps & Common) {
+	const { GaugePanel } = usePack().panels;
+	const endsAt = Number(widget.props.endsAt);
+	const total = Number(widget.props.seconds) * 1000;
+	const [now, setNow] = useState(Date.now);
+	const running = now < endsAt;
+	useEffect(() => {
+		if (!running) return;
+		const timer = window.setInterval(() => setNow(Date.now()), 250);
+		return () => clearInterval(timer);
+	}, [running]);
+	const left = Math.max(endsAt - now, 0);
+	return (
+		<GaugePanel {...c} accent={widget.accent} value={total ? left / total : 0}>
+			<div className={`w-center w-timer${running ? "" : " finished"}`}>
+				<div className="w-orb-value">
+					<span>{running ? fmtCountdown(left) : "Done"}</span>
+				</div>
+				<div className="w-orb-label">{widget.title ?? "Timer"}</div>
+			</div>
+		</GaugePanel>
+	);
+}
+
+function EntityTimerWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+	const { GaugePanel } = usePack().panels;
+	const id = widget.entities[0];
+	const s = useEntity(id);
+	const active = s?.state === "active";
+	const now = useNow(active ? 250 : 0);
+	const { left, total, state } = timerProgress(s, active ? now : Date.now());
+	const known = state === "active" || state === "paused" || state === "idle";
+	const startOrPause = () => {
+		if (active) setOptimistic(id, { state: "paused", attributes: { remaining: haDuration(left) } });
+		else setOptimistic(id, { state: "active", attributes: { finishes_at: new Date(Date.now() + left).toISOString() } });
+		void call(id, active ? "pause" : "start", {}, demo);
+	};
+	const cancel = () => {
+		setOptimistic(id, { state: "idle" });
+		void call(id, "cancel", {}, demo);
+	};
+	return (
+		<GaugePanel {...c} accent={widget.accent} value={total ? left / total : 0}>
+			<div className={`w-center w-timer${state === "idle" ? " stopped" : ""}`}>
+				<div className="w-orb-value">
+					<span>{known ? fmtCountdown(left) : "—"}</span>
+					{state === "paused" ? <span className="w-orb-unit">Paused</span> : null}
+				</div>
+				<div className="w-orb-label">{widget.title ?? s?.name}</div>
+				{known ? (
+					<div className="w-timer-actions">
+						{state === "idle" ? <span /> : (
+							<button type="button" className="round" aria-label="Cancel" onClick={cancel}>
+								■
+							</button>
+						)}
+						<button type="button" className="round" aria-label={active ? "Pause" : "Start"} onClick={startOrPause}>
+							{active ? "❚❚" : "▶"}
+						</button>
+					</div>
+				) : null}
+			</div>
+		</GaugePanel>
+	);
+}
+
+function TimerWidget(props: WidgetViewProps & Common) {
+	return props.widget.entities.length ? <EntityTimerWidget {...props} /> : <CountdownWidget {...props} />;
+}
+
 const VIEWS: Record<Widget["kind"], (p: WidgetViewProps & Common) => ReactNode> = {
 	light: LightWidget,
 	toggle: ToggleWidget,
@@ -616,6 +1065,11 @@ const VIEWS: Record<Widget["kind"], (p: WidgetViewProps & Common) => ReactNode> 
 	cover: CoverWidget,
 	entities: EntitiesWidget,
 	note: NoteWidget,
+	plot: PlotWidget,
+	bar: BarWidget,
+	calendar: CalendarWidget,
+	tasks: TasksWidget,
+	timer: TimerWidget,
 };
 
 export function WidgetView(props: WidgetViewProps) {

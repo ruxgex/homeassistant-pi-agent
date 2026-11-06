@@ -1,9 +1,10 @@
 import { fetchServerSentEvents, type UIMessage, useChat } from "@tanstack/ai-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { type Confirmation, onCustom, useLive } from "../live";
 import { usePack } from "../themes/store";
 import type { Mood } from "../themes/types";
+import { useCoarsePointer } from "../touch";
 
 /** crypto.randomUUID needs a secure context; the panel is often plain http on the LAN. */
 export function newId(): string {
@@ -30,7 +31,7 @@ export function toolLabel(name: string): string {
 		.replace(/^\w/, (c) => c.toUpperCase());
 }
 
-function textOf(m: UIMessage): string {
+export function textOf(m: UIMessage): string {
 	return m.parts
 		.filter((p) => p.type === "text")
 		.map((p) => (p as { content: string }).content)
@@ -102,7 +103,9 @@ export function Chat({
 	const [lastActivity, setLastActivity] = useState(0);
 	const [faded, setFaded] = useState(true);
 	const [chatAt, setChatAt] = useState(0);
+	const [talkPending, setTalkPending] = useState(false);
 	const input = useRef<HTMLInputElement>(null);
+	const touch = useCoarsePointer();
 
 	// Spoken requests (wake word, push-to-talk) whisper here too.
 	useEffect(
@@ -169,6 +172,30 @@ export function Chat({
 				.join("\n\n");
 	const tools = showVoice ? [] : toolsOf(messages, Math.max(lastUser, 0));
 	const mood: Mood = chat.isLoading && voice === "idle" ? "thinking" : (voice as Mood);
+	const busy = chat.isLoading || voice !== "idle";
+	const fail = (err: unknown) => window.dispatchEvent(new CustomEvent("casa:toast", { detail: (err as Error).message }));
+	const talkOrStop = () => {
+		if (chat.isLoading) chat.stop();
+		if (busy) {
+			void api.cancel().catch(fail);
+			return;
+		}
+		navigator.vibrate?.(10);
+		setTalkPending(true);
+		void api
+			.talk()
+			.catch(fail)
+			.finally(() => setTalkPending(false));
+	};
+	// The orb on the empty screen talks too, and this is the one place that knows what a press should stop.
+	useEffect(() => {
+		const onTalk = () => {
+			if (!talkPending) talkOrStop();
+		};
+		window.addEventListener("casa:talk", onTalk);
+		return () => window.removeEventListener("casa:talk", onTalk);
+	});
+	const presence = <Presence mood={mood} level={level} className="orb-mini" />;
 
 	return (
 		<>
@@ -225,19 +252,14 @@ export function Chat({
 				) : null}
 
 				<form className="composer" onSubmit={send}>
-					<button
-						type="button"
-						className="composer-orb"
-						aria-label={chat.isLoading || voice !== "idle" ? "Stop" : "Talk (device microphone)"}
-						title={chat.isLoading || voice !== "idle" ? "Stop" : "Talk on the device"}
-						onClick={() => {
-							if (chat.isLoading) chat.stop();
-							if (voice !== "idle" || chat.isLoading) void api.cancel();
-							else void api.talk().catch(() => {});
-						}}
-					>
-						<Presence mood={mood} level={level} className="orb-mini" />
-					</button>
+					{touch ? (
+						// A finger aiming for the field shouldn't start the microphone: the talk button has the job here.
+						<div className="composer-orb">{presence}</div>
+					) : (
+						<button type="button" className="composer-orb" aria-label={busy ? "Stop" : "Talk (device microphone)"} title={busy ? "Stop" : "Talk on the device"} onClick={talkOrStop}>
+							{presence}
+						</button>
+					)}
 					<input
 						ref={input}
 						value={text}
@@ -249,7 +271,26 @@ export function Chat({
 					/>
 					{text.trim() ? (
 						<button type="submit" className="send" aria-label="Send">
-							↵
+							{touch ? (
+								<svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+									<path d="M12 19V5M6 11l6-6 6 6" />
+								</svg>
+							) : (
+								"↵"
+							)}
+						</button>
+					) : touch ? (
+						<button
+							type="button"
+							className={`talk${voice === "listening" ? " listening" : ""}${busy ? " busy" : ""}`}
+							style={{ "--level": level } as CSSProperties}
+							aria-label={busy ? "Stop" : "Talk (device microphone)"}
+							disabled={talkPending}
+							onClick={talkOrStop}
+						>
+							<svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+								{busy ? <rect x="7" y="7" width="10" height="10" rx="2" className="filled" /> : <path d="M12 3.5a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3ZM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />}
+							</svg>
 						</button>
 					) : null}
 				</form>

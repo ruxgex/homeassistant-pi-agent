@@ -5,7 +5,7 @@ import { type Static, Type } from "typebox";
  * theme each device picked (ui/src/widgets, ui/src/themes), so the descriptions here, which are
  * what Claude reads, say what a widget does and not what it looks like.
  */
-export type WidgetKind = "light" | "toggle" | "scene" | "gauge" | "stat" | "chart" | "climate" | "weather" | "media" | "cover" | "entities" | "note";
+export type WidgetKind = "light" | "toggle" | "scene" | "gauge" | "stat" | "chart" | "climate" | "weather" | "media" | "cover" | "entities" | "note" | "plot" | "bar" | "calendar" | "tasks" | "timer";
 export const WIDGET_SIZES = ["s", "m", "l", "xl"] as const;
 export type WidgetSize = (typeof WIDGET_SIZES)[number];
 
@@ -14,6 +14,8 @@ interface KindSpec {
 	domains: readonly string[];
 	/** Maximum number of entities (0 = none). */
 	max: number;
+	/** The widget also works without entities, on values given in its props. */
+	optional?: boolean;
 	numeric?: boolean;
 	size: WidgetSize;
 	about: string;
@@ -25,13 +27,39 @@ export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
 	scene: { domains: ["scene"], max: 8, size: "m", about: "Buttons that activate scenes." },
 	gauge: { domains: ["sensor", "number", "input_number"], max: 1, numeric: true, size: "s", about: "One value shown against its range. props: min, max, label." },
 	stat: { domains: ["sensor", "number", "input_number"], max: 1, numeric: true, size: "m", about: "A big number with a sparkline. props: hours (default 24), decimals." },
-	chart: { domains: ["sensor", "number", "input_number"], max: 4, numeric: true, size: "l", about: "Line chart of up to 4 numeric sensors. props: hours (default 24)." },
+	chart: { domains: ["sensor", "number", "input_number"], max: 4, numeric: true, size: "l", about: "Line chart of the recorded history of up to 4 numeric sensors; it can't show the future (use plot). props: hours (default 24)." },
 	climate: { domains: ["climate"], max: 1, size: "m", about: "Thermostat dial; +/- changes the set point." },
 	weather: { domains: ["weather"], max: 1, size: "m", about: "Conditions with temperature, humidity and wind. The top of the screen already shows the temperature and conditions outside, so add this only when asked for weather details." },
 	media: { domains: ["media_player"], max: 1, size: "m", about: "Now playing with transport controls." },
 	cover: { domains: ["cover"], max: 4, size: "s", about: "Blinds and shutters at their position; drag to move." },
 	entities: { domains: [], max: 12, size: "m", about: "A compact list of any entities and their states." },
 	note: { domains: [], max: 0, size: "m", about: "Text you write: summaries, tips, answers. props.text (markdown: # heading, **bold**, - lists), props.icon (one emoji)." },
+	plot: {
+		domains: [],
+		max: 0,
+		size: "l",
+		about:
+			"Line chart of numbers you supply instead of a live sensor: forecasts, simulations, what-if scenarios and experiments (predicted consumption, a home battery's charge, two ways to charge a car). It doesn't update by itself. props: series (up to 4, one per scenario: {label, kind: actual|forecast|simulated, points: [{x, y}]}), where actual means measured, forecast comes from a forecast service and simulated is what you worked out yourself; x is an ISO time with offset or as a number, the same on every series; unit (one per plot, so use two plots for kWh and %); xLabel (for a number axis); assumptions (one short line saying what the numbers assume, required unless every series is actual).",
+	},
+	bar: {
+		domains: ["sensor", "number", "input_number"],
+		max: 8,
+		optional: true,
+		numeric: true,
+		size: "m",
+		about:
+			"Bar chart comparing amounts. Give either 2 to 8 numeric entities with the same unit, which stay live, or props.bars (2 to 24, [{label, value}] in reading order, labels short), for amounts you worked out or read from history such as energy per day. With props.bars: unit, source (actual|forecast|simulated, where actual means measured) and assumptions (one short line, required unless source is actual). Use a plot for a trend over time.",
+	},
+	calendar: { domains: ["calendar"], max: 4, size: "l", about: "Upcoming events of up to 4 calendars, by day. props: days (how far ahead, default 7, at most 31)." },
+	tasks: { domains: ["todo"], max: 1, size: "l", about: "One to-do list. People can tick off tasks and add new ones." },
+	timer: {
+		domains: ["timer"],
+		max: 1,
+		optional: true,
+		size: "s",
+		about:
+			"A countdown. Give a Home Assistant timer entity, which people can start, pause and cancel, or props.seconds (1 to 86400) for a one-off countdown that starts now and has no controls; sending it again with the same id and seconds keeps it running, so you can rename or resize it; to start it over, add props.restart: true.",
+	},
 };
 
 export const WidgetSchema = Type.Object(
@@ -77,6 +105,22 @@ export interface Dashboard {
 /** In the Casa theme each widget is a WebGL context, and browsers keep ~16 alive (the backdrop and orb use two). */
 export const MAX_WIDGETS = 12;
 
+export const PLOT_SERIES_KINDS = ["actual", "forecast", "simulated"] as const;
+export type PlotSeriesKind = (typeof PLOT_SERIES_KINDS)[number];
+const MAX_PLOT_SERIES = 4;
+const MAX_PLOT_POINTS = 200;
+const MIN_BARS = 2;
+const MAX_BARS = 24;
+const MAX_TIMER_SECONDS = 86_400;
+const MAX_CALENDAR_DAYS = 31;
+
+/** What the web app draws: x as a number (ms since the epoch on a time axis), sorted by x. */
+export interface PlotSeries {
+	label: string;
+	kind: PlotSeriesKind;
+	points: [number, number][];
+}
+
 export function emptyDashboard(): Dashboard {
 	return { title: "", widgets: [], updatedAt: 0 };
 }
@@ -84,7 +128,7 @@ export function emptyDashboard(): Dashboard {
 /** Text for the tool descriptions: one line per widget kind. */
 export function catalogText(): string {
 	return (Object.entries(WIDGET_KINDS) as [WidgetKind, KindSpec][])
-		.map(([kind, k]) => `- ${kind}${k.domains.length ? ` (${k.domains.join("/")}, up to ${k.max})` : ""}: ${k.about}`)
+		.map(([kind, k]) => `- ${kind}${k.domains.length ? ` (${k.optional ? "optional " : ""}${k.domains.join("/")}, up to ${k.max})` : ""}: ${k.about}`)
 		.join("\n");
 }
 
@@ -100,9 +144,95 @@ export function slug(text: string): string {
 	);
 }
 
+const trimmed = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+
+/** Check a plot's data and put it in the form the web app draws. Problems are written for Claude to fix. */
+function normalizePlot(props: Record<string, unknown>, problems: string[]): Record<string, unknown> {
+	const input = props.series;
+	if (!Array.isArray(input) || !input.length) {
+		problems.push("plot needs props.series");
+		return props;
+	}
+	if (input.length > MAX_PLOT_SERIES) problems.push(`plot takes at most ${MAX_PLOT_SERIES} series`);
+	const axes = new Set<"time" | "number">();
+	const series: PlotSeries[] = [];
+	for (const [i, raw] of input.entries()) {
+		const s = (raw ?? {}) as { label?: unknown; kind?: unknown; points?: unknown };
+		const name = trimmed(s.label, 40) ?? "";
+		if (!name) problems.push(`series ${i + 1} needs a label`);
+		else if (series.some((other) => other.label === name)) problems.push(`series ${i + 1}: the label "${name}" is already used`);
+		// Anything not said to be real is shown as a simulation, never as fact.
+		const kind = s.kind === undefined ? "simulated" : (s.kind as PlotSeriesKind);
+		if (!PLOT_SERIES_KINDS.includes(kind)) problems.push(`series ${i + 1}: kind must be ${PLOT_SERIES_KINDS.join(", ")}`);
+		const rawPoints = Array.isArray(s.points) ? s.points : [];
+		if (rawPoints.length < 2 || rawPoints.length > MAX_PLOT_POINTS) problems.push(`series ${i + 1} needs 2 to ${MAX_PLOT_POINTS} points`);
+		const points: [number, number][] = [];
+		for (const p of rawPoints as { x?: unknown; y?: unknown }[]) {
+			const x = typeof p?.x === "string" ? Date.parse(p.x) : p?.x;
+			if (typeof x !== "number" || !Number.isFinite(x) || typeof p?.y !== "number" || !Number.isFinite(p.y)) {
+				problems.push(`series ${i + 1}: every point needs a time or number x and a number y, got ${JSON.stringify(p)}`);
+				break;
+			}
+			axes.add(typeof p.x === "string" ? "time" : "number");
+			points.push([x, p.y]);
+		}
+		series.push({ label: name, kind, points: points.sort((a, b) => a[0] - b[0]) });
+	}
+	if (axes.size > 1) problems.push("plot: x must be a time on every series or a number on every series");
+	const assumptions = trimmed(props.assumptions, 300);
+	if (!assumptions && series.some((s) => s.kind !== "actual")) problems.push("plot needs props.assumptions: one short line saying what the numbers assume");
+	const unit = trimmed(props.unit, 12);
+	const xLabel = trimmed(props.xLabel, 30);
+	return {
+		series,
+		xType: axes.has("time") ? "time" : "number",
+		...(unit ? { unit } : {}),
+		...(xLabel ? { xLabel } : {}),
+		...(assumptions ? { assumptions } : {}),
+		computedAt: Date.now(),
+	};
+}
+
+/** Check the amounts Claude gives a bar chart. Live bars read their entities and need none of this. */
+function normalizeBars(props: Record<string, unknown>, problems: string[]): Record<string, unknown> {
+	const input = props.bars;
+	if (!Array.isArray(input) || input.length < MIN_BARS || input.length > MAX_BARS) {
+		problems.push(`bar needs 2 to 8 entities or props.bars with ${MIN_BARS} to ${MAX_BARS} bars`);
+		return props;
+	}
+	const bars: { label: string; value: number }[] = [];
+	for (const [i, raw] of input.entries()) {
+		const b = (raw ?? {}) as { label?: unknown; value?: unknown };
+		const label = trimmed(b.label, 24);
+		if (!label || typeof b.value !== "number" || !Number.isFinite(b.value)) {
+			problems.push(`bar ${i + 1} needs a label and a number value, got ${JSON.stringify(raw)}`);
+			continue;
+		}
+		bars.push({ label, value: b.value });
+	}
+	if (new Set(bars.map((b) => b.label)).size < bars.length) problems.push("bar: each label must be different");
+	// Anything not said to be real is shown as a simulation, never as fact.
+	const source = props.source === undefined ? "simulated" : (props.source as PlotSeriesKind);
+	if (!PLOT_SERIES_KINDS.includes(source)) problems.push(`bar: source must be ${PLOT_SERIES_KINDS.join(", ")}`);
+	const assumptions = trimmed(props.assumptions, 300);
+	if (!assumptions && source !== "actual") problems.push("bar needs props.assumptions unless source is actual: one short line saying what the numbers assume");
+	const unit = trimmed(props.unit, 12);
+	return { bars, source, ...(unit ? { unit } : {}), ...(assumptions ? { assumptions } : {}), computedAt: Date.now() };
+}
+
+/** A countdown without an entity: the end is fixed here, so every screen shows the same time left. */
+function normalizeCountdown(props: Record<string, unknown>, problems: string[]): Record<string, unknown> {
+	const { seconds } = props;
+	if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 1 || seconds > MAX_TIMER_SECONDS) {
+		problems.push(`timer needs a timer entity or props.seconds from 1 to ${MAX_TIMER_SECONDS}`);
+		return props;
+	}
+	return { seconds: Math.round(seconds), endsAt: Date.now() + Math.round(seconds) * 1000 };
+}
+
 export interface EntityLookup {
 	/** The entity's state if it exists and the dashboard may show it. */
-	get(entityId: string): { state: string } | undefined;
+	get(entityId: string): { state: string; unit?: string } | undefined;
 }
 
 /**
@@ -114,7 +244,7 @@ export function normalizeWidget(input: WidgetInput, entities?: EntityLookup, tak
 	const problems: string[] = [];
 	const ids = [...new Set((input.entities ?? []).map((e) => e.trim()).filter(Boolean))];
 	if (spec.max === 0 && ids.length) problems.push(`${input.kind} widgets take no entities`);
-	if (spec.max > 0 && !ids.length) problems.push(`${input.kind} needs at least one entity`);
+	if (spec.max > 0 && !ids.length && !spec.optional) problems.push(`${input.kind} needs at least one entity`);
 	if (ids.length > spec.max && spec.max > 0) problems.push(`${input.kind} takes at most ${spec.max} entities`);
 	for (const id of ids) {
 		const domain = id.split(".")[0];
@@ -129,7 +259,25 @@ export function normalizeWidget(input: WidgetInput, entities?: EntityLookup, tak
 			problems.push(`${id}: state "${s.state}" is not numeric`);
 		}
 	}
-	const props = { ...(input.props ?? {}) };
+	let props: Record<string, unknown> = { ...(input.props ?? {}) };
+	if (input.kind === "plot") props = normalizePlot(props, problems);
+	if (input.kind === "bar") {
+		if (!ids.length) props = normalizeBars(props, problems);
+		else {
+			if (props.bars !== undefined) problems.push("bar takes entities or props.bars, not both");
+			if (ids.length < MIN_BARS) problems.push("bar needs at least 2 entities to compare (use gauge or stat for one)");
+			const units = new Set(ids.map((id) => entities?.get(id)?.unit ?? ""));
+			if (entities && units.size > 1) problems.push(`bar entities must share one unit, got ${[...units].map((u) => u || "none").join(", ")}`);
+		}
+	}
+	if (input.kind === "timer") {
+		if (!ids.length) props = normalizeCountdown(props, problems);
+		else if (props.seconds !== undefined) problems.push("timer takes a timer entity or props.seconds, not both");
+	}
+	if (input.kind === "calendar" && props.days !== undefined) {
+		const { days } = props;
+		if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > MAX_CALENDAR_DAYS) problems.push(`calendar: days must be a whole number from 1 to ${MAX_CALENDAR_DAYS}`);
+	}
 	if (input.kind === "note") {
 		if (typeof props.text !== "string" || !props.text.trim()) problems.push("note needs props.text");
 		else props.text = props.text.slice(0, 2000);

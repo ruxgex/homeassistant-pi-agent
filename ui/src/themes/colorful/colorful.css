@@ -84,6 +84,9 @@
 :root[data-theme="colorful"] .kind-cover {
 	--tile: oklch(0.89 0.14 125);
 }
+:root[data-theme="colorful"] .kind-timer {
+	--tile: oklch(0.86 0.11 20);
+}
 :root[data-theme="colorful"] .kind-note {
 	--tile: oklch(0.94 0.08 100);
 }
@@ -101,6 +104,10 @@
 }
 
 :root[data-theme="colorful"] .panel.kind-chart,
+:root[data-theme="colorful"] .panel.kind-plot,
+:root[data-theme="colorful"] .panel.kind-bar,
+:root[data-theme="colorful"] .panel.kind-calendar,
+:root[data-theme="colorful"] .panel.kind-tasks,
 :root[data-theme="colorful"] .panel.kind-entities {
 	background: var(--card);
 }
@@ -141,14 +148,17 @@
 }
 
 :root[data-theme="colorful"] .outside,
+:root[data-theme="colorful"] .new-chat,
 :root[data-theme="colorful"] .suggest button,
 :root[data-theme="colorful"] .seg button,
-:root[data-theme="colorful"] .menu {
+:root[data-theme="colorful"] .menu,
+:root[data-theme="colorful"] .name-sheet {
 	backdrop-filter: none;
 	-webkit-backdrop-filter: none;
 }
 
 :root[data-theme="colorful"] .outside,
+:root[data-theme="colorful"] .new-chat,
 :root[data-theme="colorful"] .suggest button,
 :root[data-theme="colorful"] .seg button {
 	background: var(--card);

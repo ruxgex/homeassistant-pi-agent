@@ -19,7 +19,7 @@ export interface EntityState {
 
 export interface Widget {
 	id: string;
-	kind: "light" | "toggle" | "scene" | "gauge" | "stat" | "chart" | "climate" | "weather" | "media" | "cover" | "entities" | "note";
+	kind: "light" | "toggle" | "scene" | "gauge" | "stat" | "chart" | "climate" | "weather" | "media" | "cover" | "entities" | "note" | "plot" | "bar" | "calendar" | "tasks" | "timer";
 	title?: string;
 	entities: string[];
 	size: "s" | "m" | "l" | "xl";

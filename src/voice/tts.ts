@@ -3,7 +3,7 @@ import type { HomeAssistantConfig, TtsConfig } from "../config/schema.js";
 import { openAiApiKey } from "../util/api-key.js";
 import type { Speaker } from "./audio/devices.js";
 import { encodeWav } from "./audio/wav.js";
-import { primaryLanguage } from "./stt.js";
+import { HomeAssistantLanguage, primaryLanguage } from "./stt.js";
 import { WyomingClient } from "./wyoming/client.js";
 
 /** Speaks text. Implementations either synthesize audio for the speaker or drive their own output. */
@@ -90,22 +90,28 @@ export class HomeAssistantTts implements TextToSpeech {
 	constructor(
 		private readonly cfg: Extract<TtsConfig, { provider: "homeassistant" }>,
 		private readonly ha: HomeAssistantConfig,
-		private readonly language: string,
-	) {}
+		language: string,
+	) {
+		this.language = new HomeAssistantLanguage(language);
+	}
+
+	private readonly language: HomeAssistantLanguage;
 
 	async speak(text: string, speaker: Speaker, signal?: AbortSignal): Promise<void> {
 		const auth = { Authorization: `Bearer ${this.ha.token}` };
-		const res = await fetch(`${this.ha.url}/api/tts_get_url`, {
-			method: "POST",
-			headers: { ...auth, "Content-Type": "application/json" },
-			body: JSON.stringify({
-				engine_id: this.cfg.entity,
-				message: text,
-				language: this.language,
-				options: { preferred_format: "wav", ...(this.cfg.voice ? { voice: this.cfg.voice } : {}) },
+		const res = await this.language.send((language) =>
+			fetch(`${this.ha.url}/api/tts_get_url`, {
+				method: "POST",
+				headers: { ...auth, "Content-Type": "application/json" },
+				body: JSON.stringify({
+					engine_id: this.cfg.entity,
+					message: text,
+					language,
+					options: { preferred_format: "wav", ...(this.cfg.voice ? { voice: this.cfg.voice } : {}) },
+				}),
+				signal,
 			}),
-			signal,
-		});
+		);
 		if (!res.ok) throw new Error(`Home Assistant TTS failed: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
 		const { url, path } = (await res.json()) as { url?: string; path?: string };
 		// Prefer the relative path: HA's advertised URL may be an external address we can't reach.

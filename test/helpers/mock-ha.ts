@@ -39,6 +39,9 @@ export async function startMockHomeAssistant() {
 		"lock.front_door": { state: "locked", attributes: { friendly_name: "Front door" } },
 		"cover.garage": { state: "closed", attributes: { friendly_name: "Garage door", device_class: "garage" } },
 		"sensor.secret": { state: "42", attributes: { friendly_name: "Not exposed" } },
+		"calendar.family": { state: "off", attributes: { friendly_name: "Family" } },
+		"todo.shopping": { state: "1", attributes: { friendly_name: "Shopping" } },
+		"timer.pasta": { state: "active", attributes: { friendly_name: "Pasta", duration: "0:10:00", remaining: "0:10:00", finishes_at: "2030-01-01T10:10:00+00:00", editable: true } },
 		// Not exposed either: the web app still reads them for its ambient weather.
 		"weather.forecast_home": {
 			state: "rainy",
@@ -207,6 +210,28 @@ export async function startMockHomeAssistant() {
 					send({ id: msg.id, type: "result", success: true, result: null });
 				} else if (msg.type === "call_service") {
 					serviceCalls.push({ domain: msg.domain, service: msg.service, data: msg.service_data, target: msg.target });
+					if (msg.domain === "calendar" && msg.service === "get_events") {
+						// Like Home Assistant, this service refuses to run unless the caller asks for its response.
+						if (!msg.return_response) send({ id: msg.id, type: "result", success: false, error: { code: "service_validation_error", message: "needs return_response" } });
+						else
+							send({
+								id: msg.id,
+								type: "result",
+								success: true,
+								result: {
+									context: {},
+									response: {
+										"calendar.family": {
+											events: [
+												{ summary: "Dentist", start: "2030-01-02T09:00:00+00:00", end: "2030-01-02T09:30:00+00:00", description: "private", location: "Main St" },
+												{ summary: "Holiday", start: "2030-01-01", end: "2030-01-02", description: "private" },
+											],
+										},
+									},
+								},
+							});
+						continue;
+					}
 					const id = msg.target?.entity_id;
 					if (["light", "switch", "fan", "input_boolean"].includes(msg.domain) && states[id] && ["toggle", "turn_on", "turn_off"].includes(msg.service))
 						setState(id, msg.service === "toggle" ? (states[id].state === "on" ? "off" : "on") : msg.service === "turn_on" ? "on" : "off");
@@ -217,6 +242,12 @@ export async function startMockHomeAssistant() {
 						(msg.entity_ids as string[]).map((id) => [id, [20, 20.5, 21, 21.5].map((v, i) => ({ s: String(v), lu: now - (4 - i) * 3600 }))]),
 					);
 					send({ id: msg.id, type: "result", success: true, result });
+				} else if (msg.type === "todo/item/list") {
+					const items = [
+						{ uid: "1", summary: "Milk", status: "needs_action", due: "2030-01-02", description: "private" },
+						{ uid: "2", summary: "Eggs", status: "completed" },
+					];
+					send({ id: msg.id, type: "result", success: true, result: { items } });
 				} else if (msg.type === "conversation/agent/homeassistant/debug") {
 					const hit = recognize(msg.sentences[0]);
 					send({ id: msg.id, type: "result", success: true, result: { results: [hit ? { intent: { name: hit.intent }, match: true } : null] } });
