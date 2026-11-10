@@ -99,6 +99,11 @@ export interface CustomEvents {
 	"casa.reply": { text: string };
 }
 
+/** The loudness `casa.level` reports for a microphone RMS (16-bit samples). */
+export function micLevel(rms: number): number {
+	return Math.min(1, Math.max(0, (Math.log10(Math.max(1, rms)) - 2) / 2.3));
+}
+
 /** Starts the text of a tool result that is an error, in the AG-UI stream. */
 export const TOOL_ERROR_PREFIX = "Error: ";
 

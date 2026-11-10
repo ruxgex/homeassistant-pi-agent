@@ -6,7 +6,7 @@ import type { ToolEvent } from "../agent/backend.js";
 import type { DashboardService } from "../dashboard/service.js";
 import { emptyDashboard } from "../dashboard/types.js";
 import { type EntityState, NO_VALUE_STATES } from "../homeassistant/types.js";
-import { type Ambient, type CustomEvents, type LiveSnapshot, TOOL_ERROR_PREFIX } from "../protocol.js";
+import { type Ambient, type CustomEvents, type LiveSnapshot, micLevel, TOOL_ERROR_PREFIX } from "../protocol.js";
 import { applyPatch, type PatchOp, pointer } from "../util/json-patch.js";
 import { createLogger } from "../util/log.js";
 import { BusyError, type VoicePipeline } from "../voice/pipeline.js";
@@ -202,7 +202,7 @@ export class LiveState {
 		on(p, "state", (state) => this.patch([{ op: "replace", path: "/voice/state", value: state }]));
 		on(p, "muted", (muted) => this.patch([{ op: "replace", path: "/voice/muted", value: muted }]));
 		on(p, "level", (level) => {
-			if (this.clients.size) this.custom("casa.level", { level });
+			if (this.clients.size) this.custom("casa.level", { level: micLevel(level) });
 		});
 		on(p, "request", (r) => this.custom("casa.request", r));
 		on(p, "transcript", (text) => this.custom("casa.transcript", { text }));

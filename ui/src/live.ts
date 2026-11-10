@@ -54,7 +54,7 @@ export function connectLive(): void {
 				break;
 			case "CUSTOM":
 				if (event.name === "casa.level") {
-					set({ level: Math.min(1, Number(event.value?.level ?? 0) * 6) });
+					set({ level: Number(event.value?.level ?? 0) });
 					clearTimeout(levelDecay);
 					levelDecay = window.setTimeout(() => set({ level: 0 }), 400);
 				}
