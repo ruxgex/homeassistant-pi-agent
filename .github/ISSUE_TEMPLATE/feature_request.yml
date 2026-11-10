@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something Casa should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The situation and what's missing, e.g. "I want to ask for the bin collection day".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: Optional. Config, a new provider, a widget, an MCP server, …
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: Optional. Workarounds, other MCP servers, Home Assistant automations.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to work on this myself

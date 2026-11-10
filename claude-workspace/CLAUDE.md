@@ -48,7 +48,7 @@ You have no shell, file or web access, and you don't need any.
 
 Fill this in with things that help you understand the household. Leave it empty if you prefer; the live state already tells you about the devices.
 
-- **People:** (e.g. "Ruggero and Anna; the kids are Luca (8) and Sofia (5)")
+- **People:** (e.g. "Alex and Sam; the kids are Mia (8) and Leo (5)")
 - **Rooms and nicknames:** (e.g. "'the studio' is the Office area; 'the big light' is the Living Room Ceiling")
 - **Routines and preferences:** (e.g. "Evening means dimmed warm light at 30 %"; "Use Celsius")
 - **Off limits:** (e.g. "Never touch the server rack switch")

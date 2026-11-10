@@ -137,13 +137,13 @@ describe("system prompt", () => {
 			language: "it",
 			mode: "voice",
 			serverContext: [{ server: "homeassistant", text: "Assist prompt" }],
-			instructions: "Call me Ruggero.",
+			instructions: "Call me Alex.",
 		});
 		expect(p).toContain("You are Casa");
 		expect(p).toContain("Italian (it)");
 		expect(p).toContain("spoken aloud");
 		expect(p).toContain('<server name="homeassistant">\nAssist prompt\n</server>');
-		expect(p).toContain("Call me Ruggero.");
+		expect(p).toContain("Call me Alex.");
 	});
 });
 

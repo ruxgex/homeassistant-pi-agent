@@ -1,0 +1,74 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security problems go through private reporting, not here:** see SECURITY.md.
+        Remove tokens, URLs and anything personal from what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      placeholder: |
+        1. Run `casa voice`
+        2. Say "turn off the kitchen lights"
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Agent provider
+      options:
+        - Claude Code
+        - OpenAI-compatible, cloud (OpenAI, Groq, …)
+        - OpenAI-compatible, local (Ollama, LM Studio, …)
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      placeholder: haiku, qwen3:14b, …
+  - type: dropdown
+    id: area
+    attributes:
+      label: Part of Casa
+      multiple: true
+      options:
+        - Agent / tools / policy
+        - Home Assistant connection or fast path
+        - Wake word
+        - Speech-to-text / text-to-speech / audio
+        - Web app / dashboards
+        - Diagnostics panel
+        - Docker / systemd / install
+        - Other
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Casa version or commit, Node version, OS and hardware (e.g. Raspberry Pi 5, Docker on x86), Home Assistant version, browser for web issues.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The relevant parts of config.yaml, with secrets removed.
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Run with `CASA_LOG_LEVEL=debug`, or copy from the panel's Logs tab.
+      render: text
