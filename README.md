@@ -1,47 +1,75 @@
-# Casa: a Home Assistant voice agent on Claude Code
+# Casa: a self-hosted voice agent for Home Assistant
 
-Say **"hey casa, turn off the lights"** and Claude does it through Home Assistant.
+Say **"hey casa, turn off the lights"** and an AI agent does it through Home Assistant.
 
-Casa is a small, self-hosted voice assistant/agent harness:
+Casa is a voice assistant and agent harness that runs on a Raspberry Pi (or any Linux/macOS box) next to Home Assistant. It listens for a wake word, turns speech into text, lets an LLM act on your home through MCP tools you control, speaks the answer back, and can draw live dashboards on any screen in the house.
 
-- **Agent loop by [Claude Code](https://code.claude.com) in headless mode** (`claude -p`). Every request runs on the account Claude Code is logged in with, so a Claude Pro/Max plan covers it and no separate API key is needed. One `claude` process is started before you speak and kept for the conversation, so a simple command takes about 2 seconds.
-- **A house handbook for Claude.** [`claude-workspace/CLAUDE.md`](claude-workspace/CLAUDE.md) tells Claude how to run the home: resolving device names, safety rules for locks and alarms, what to do when something fails, and a section to describe your household.
-- **Home Assistant first, when it can.** Optionally, simple commands go to Home Assistant's built-in intent matcher and never touch the LLM; Claude takes everything else.
-- **Home Assistant over MCP.** Claude Code connects to HA's built-in *Model Context Protocol Server* (`/api/mcp`), so the agent sees exactly the entities you expose to Assist and controls them with HA's own intent tools (`HassTurnOn`, `HassTurnOff`, `HassLightSet`, `GetLiveContext`, …).
-- **More MCP servers** (stdio, Streamable HTTP, SSE) add abilities such as music, calendars or weather. Each server gets an **allow / deny / confirm** policy, so you decide what the agent may do and what needs a spoken "yes" first. Claude Code's built-in tools (shell, files, web) are switched off.
-- **openWakeWord built in.** A native TypeScript port of the openWakeWord pipeline runs on ONNX Runtime. It is verified frame-by-frame against the Python reference and works with stock and custom-trained models (e.g. "hey casa"). Alternatively, stream to a Wyoming openWakeWord service.
-- **Microphone pipeline:** wake word → capture until silence → STT → agent → TTS. It has follow-up turns (no wake word needed when the agent asks a question), barge-in, chimes and spoken confirmations.
-- **Pluggable speech:** STT and TTS can be Wyoming (faster-whisper, piper), Home Assistant's own STT/TTS entities, any OpenAI-compatible API, or a local command.
-- **Generative dashboards in WebGL.** Ask "show me the living room" and Claude builds a live dashboard on every open screen. The widgets come from a WebGL component library and are drawn with [html-in-canvas](https://github.com/WICG/html-in-canvas), so the shaders light, refract, ripple and dissolve the real, clickable HTML. Claude can also plot numbers it works out itself, so "compare charging the car now or tonight" draws both scenarios, marked as simulated with their assumptions. Beyond devices and sensors, the library has bar charts, calendars, to-do lists you can tick off, and timers. The chat runs on [TanStack AI](https://tanstack.com/ai) over the [AG-UI](https://docs.ag-ui.com) protocol.
-- **Web control panel:** watch the assistant live from any browser on your network, chat or push-to-talk when the wake word fails, approve confirmations, and test STT, TTS, speaker and wake word separately.
+It runs on **Claude Code** with your Claude subscription, or on **any OpenAI-compatible model**, including **fully local ones** (Ollama, LM Studio, llama.cpp, vLLM). With a local model and local speech, nothing in the voice path leaves your network.
+
+![A dashboard Casa built from one sentence](docs/dashboard.jpg)
+
+**Contents:** [Highlights](#highlights) · [How it works](#how-it-works) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Choosing the model](#choosing-the-model) · [Claude Code](#claude-code) · [Controlling what the agent can do](#controlling-what-the-agent-can-do) · [Voice](#voice) · [Web app](#web-app-and-generative-dashboards) · [Control panel](#web-control-panel) · [Running it](#running-it) · [Library use](#library-use) · [Development](#development)
+
+## Highlights
+
+- **Two agent backends.** [Claude Code](https://code.claude.com) in headless mode (`claude -p`) on the account it is logged in with, so a Claude Pro/Max plan covers it and no API key is needed. Or any OpenAI-compatible `/chat/completions` endpoint: a hosted API or a model running on your own hardware.
+- **Fast.** A pre-started agent process, Home Assistant's live state sent along with your words, and an optional fast path that lets Home Assistant's own intent matcher handle simple commands without an LLM. A simple command takes about 2 seconds on Claude Haiku.
+- **Home Assistant over MCP.** The agent uses HA's built-in *Model Context Protocol Server* (`/api/mcp`), so it sees exactly the entities you expose to Assist and controls them with HA's own intent tools (`HassTurnOn`, `HassLightSet`, `GetLiveContext`, …).
+- **You decide what it may do.** Every MCP server, HA included, gets an **allow / deny / confirm** policy. Confirmed tools need a spoken "yes" first. Claude Code's built-in tools (shell, files, web) are switched off.
+- **A house handbook.** [`claude-workspace/CLAUDE.md`](claude-workspace/CLAUDE.md) tells the agent how to run the home: resolving device names, safety rules for locks, alarms and garage doors, what to do when something fails, and a section to describe your household. Both backends use it.
+- **More abilities through MCP.** Add any MCP server (stdio, Streamable HTTP, SSE) for music, calendars, weather and more.
+- **openWakeWord built in.** A native TypeScript port of the openWakeWord pipeline on ONNX Runtime, checked frame by frame against the Python reference. Works with stock and custom-trained models ("hey casa"), or stream to a Wyoming openWakeWord service.
+- **Complete voice pipeline.** Wake word → VAD → STT → agent → TTS, with follow-up turns (no wake word when the agent asks a question), barge-in, chimes and spoken confirmations, in several languages.
+- **Pluggable speech.** STT and TTS through Wyoming (faster-whisper, piper), Home Assistant's own STT/TTS entities, any OpenAI-compatible API, or a local command.
+- **Generative WebGL dashboards.** Ask "show me the living room" and the agent builds a live, clickable dashboard on every open screen, under a live sky that follows the real sun, moon, season and weather outside. Built on [TanStack AI](https://tanstack.com/ai) and the [AG-UI](https://docs.ag-ui.com) protocol.
+- **Diagnostics panel.** Watch the assistant live, chat or push-to-talk when the wake word fails, approve confirmations, and test STT, TTS, speaker and wake word one by one.
+
+## How it works
 
 ```
- mic ─► openWakeWord ─► VAD ─► STT ─►┌──────── claude -p (Claude Code) ────────┐─► TTS ─► speaker
-      (ONNX, in-process)   (Wyoming/ │ your Claude plan · session resume       │  (Wyoming/HA/
-                            HA/OpenAI)│ allow/deny lists · max turns            │   OpenAI/cmd)
+ mic ─► openWakeWord ─► VAD ─► STT ─►┌──────────── agent backend ─────────────┐─► TTS ─► speaker
+      (ONNX, in-process)   (Wyoming/ │ claude -p (Claude Code)                 │  (Wyoming/HA/
+                            HA/OpenAI)│   or any OpenAI-compatible model        │   OpenAI/cmd)
+                                      │ allow/deny/confirm · max turns          │
                                       └──┬─────────────┬────────────────┬───────┘
-                                         │ MCP         │ MCP            │ permission prompts
-                                  Home Assistant  other servers   Casa (spoken yes/no)
-                                    /api/mcp     (stdio/http/sse)
+                                         │ MCP         │ MCP            │ confirmations
+                                  Home Assistant  other servers   Casa (spoken yes/no,
+                                    /api/mcp     (stdio/http/sse)  panel buttons)
 ```
+
+1. The wake word engine hears "hey casa"; Casa records until you stop talking.
+2. While you are still talking, Casa fetches Home Assistant's live state. If the fast path is on, HA's intent matcher gets the first try.
+3. Otherwise the transcript and the live state go to the agent, which calls the tools its policy allows, and asks you before the ones marked `confirm`.
+4. The reply is spoken as soon as it is complete, and any dashboard the agent built appears in the web app.
+
+## What you need
+
+| | Required | Notes |
+|---|---|---|
+| **Home Assistant** | Yes | A recent release with the **Model Context Protocol Server** integration (built in since 2025.2). Any installation type works (OS, Container, Core, Supervised). A **Home Assistant Cloud (Nabu Casa) subscription is not needed**; it is only one optional choice for STT/TTS. |
+| **An LLM** | One of these | **Claude Pro or Max plan** through Claude Code (recommended, no API key), **an Anthropic API key** (pay per token), **any OpenAI-compatible endpoint**, or **a local model** (no account at all). |
+| **Node.js ≥ 22** | Yes | Plus `alsa-utils` (`arecord`/`aplay`) on Linux or `sox` on macOS for audio. |
+| **Claude Code** | Only for `provider: claude` | `npm install -g @anthropic-ai/claude-code`. Included in the Docker image. |
+| **STT / TTS** | For voice | Wyoming faster-whisper + piper (included in `docker-compose.yml`), HA's STT/TTS, or an OpenAI-compatible API. Text chat and the web app work without them. |
+| **Hardware** | | A Raspberry Pi 4/5 (64-bit) with a USB microphone and a speaker is enough for Casa itself. A local LLM needs more: see [Local models](#local-models). |
+
+About the Claude plan: requests count towards your plan's normal usage limits. The fast path saves usage, since commands HA understands never reach Claude. If you'd rather not depend on a subscription at all, use a local model.
 
 ## Quick start
-
-Requirements: Node.js ≥ 22, [Claude Code](https://code.claude.com) (`npm install -g @anthropic-ai/claude-code`), and on Linux `alsa-utils` (`arecord`/`aplay`). On macOS, `sox`.
 
 ```bash
 git clone https://github.com/ruxgex/homeassistant-pi-agent && cd homeassistant-pi-agent
 npm install && npm run build
 cp config.example.yaml config.yaml
 cp .env.example .env              # set HA_TOKEN
-claude                            # log in once (or put CLAUDE_CODE_OAUTH_TOKEN in .env)
+claude                            # provider: claude only: log in once (or put CLAUDE_CODE_OAUTH_TOKEN in .env)
 ```
 
 ### 1. Prepare Home Assistant
 
 1. **Settings → Devices & services → Add integration → Model Context Protocol Server**, and select the *Assist* API.
 2. **Settings → Voice assistants → Expose** the entities the agent may see and control.
-3. In your HA user profile, open **Security → Long-lived access tokens**, create one, and put it in `.env` as `HA_TOKEN`.
+3. In your HA user profile, open **Security → Long-lived access tokens**, create one, and put it in `.env` as `HA_TOKEN`. A dedicated non-admin HA user is a good idea.
 4. Set `homeassistant.url` in `config.yaml`.
 
 Check the connection and what the agent will be allowed to do:
@@ -71,25 +99,54 @@ node dist/cli.js web          # web app + voice (if voice.stt is set) → http:/
 node dist/cli.js voice --web  # same thing, starting from voice mode
 ```
 
-See [Web app and generative dashboards](#web-app-and-generative-dashboards) and [Web control panel](#web-control-panel) below.
-
 ## Choosing the model
 
 `agent.provider` picks what runs the agent:
 
-- **`claude`** (default): Claude Code, on the account it is logged in with. See [Claude Code](#claude-code).
-- **`openai`**: any OpenAI-compatible `/chat/completions` endpoint, such as Groq, OpenAI, Ollama or LM Studio. Claude Code isn't needed.
+| Provider | What runs it | Account | Best for |
+|---|---|---|---|
+| `claude` (default) | Claude Code (`claude -p`) | Claude Pro/Max plan, or `ANTHROPIC_API_KEY` | The best results with the least tuning. `haiku` is the fastest for voice. |
+| `openai` + hosted URL | Any OpenAI-compatible API | That provider's API key | Other hosted models, without a Claude account. |
+| `openai` + local URL | Ollama, LM Studio, llama.cpp, vLLM | None | Privacy, no subscription, works offline. |
+
+The tools, the allow / deny / confirm policy, the fast path, the live context and the handbook work the same on every provider. With `openai`, Casa runs the tool loop itself (on TanStack AI): denied tools are never offered to the model, and every call is checked against the policy before it runs.
 
 ```yaml
 agent:
   provider: openai
-  baseUrl: https://api.groq.com/openai/v1   # or http://localhost:11434/v1 (Ollama)
-  apiKey: ${GROQ_API_KEY}                   # local servers usually need none
-  model: qwen/qwen3.8-27b                   # required: the endpoint's model id
-  fallbackModels: [openai/gpt-oss-20b]
+  baseUrl: https://api.example.com/v1      # any OpenAI-compatible endpoint, or a local server (below)
+  apiKey: ${LLM_API_KEY}                   # local servers usually need none
+  model: <model-id>                        # required: the endpoint's model id
+  fallbackModels: [<other-model-id>]       # tried when a request fails before anything happened
 ```
 
-The tools, the allow / deny / confirm policy, the fast path, the live context and the handbook work the same on both. With `openai`, Casa calls the tools itself: denied tools are never offered to the model. The model needs function calling, and a request sends the prompt, handbook and tool list each time, so check your endpoint's limits (tokens per minute on a free plan) and, on Ollama, a context window large enough for them.
+### Local models
+
+Point `baseUrl` at any server that speaks the OpenAI `/chat/completions` API with tool calling:
+
+| Server | `baseUrl` | Notes |
+|---|---|---|
+| [Ollama](https://ollama.com) | `http://localhost:11434/v1` | Raise the context window (`OLLAMA_CONTEXT_LENGTH=16384` or more); the default is too small for the prompt, handbook and tool list. |
+| [LM Studio](https://lmstudio.ai) | `http://localhost:1234/v1` | Start the local server and load a model with tool-use support. |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | `http://localhost:8080/v1` | Start it with `--jinja` so the model's chat template handles tool calls. |
+| [vLLM](https://docs.vllm.ai) | `http://localhost:8000/v1` | Enable tool calls with `--enable-auto-tool-choice --tool-call-parser <parser>`. |
+
+```yaml
+agent:
+  provider: openai
+  baseUrl: http://192.168.1.20:11434/v1   # Ollama on a desktop or home server
+  model: qwen3:14b                        # the id the server lists
+  fallbackModels: [qwen3:8b]
+```
+
+What to know:
+
+- **Pick a model with reliable function calling.** Recent instruction-tuned models built for tool use, such as the Qwen3 family or gpt-oss, work well. Very small models (≈3B and under) often call the wrong tool or invent arguments; try them in `casa chat` before using them by voice, and keep risky tools under `confirm`.
+- **Context window.** Every request sends the system prompt, the handbook, the tool list and the live state of your exposed entities. Make the server's context window large enough for all of it (16k tokens is a good start; more for big homes), or lower `agent.liveContextMaxChars` and expose fewer entities.
+- **Hardware.** A Raspberry Pi is too slow to run a useful LLM. Run the model on a desktop GPU, an Apple Silicon Mac or a home server on your network, and keep Casa on the Pi.
+- **Reasoning models are handled.** `<think>…</think>` blocks are hidden while the reply streams and are never spoken, even when the model leaves out the opening tag.
+- **Built for the quirks of local servers.** Tool schemas are sent as the MCP server declared them (not rewritten for OpenAI's strict mode, which local models handle badly), tool names are kept short (`HassTurnOff`, not `mcp__homeassistant__HassTurnOff`), and a tool call the server rejects as malformed is retried once. `fallbackModels` are only tried if nothing has run yet, so a fallback never repeats an action.
+- **Fully local setup.** A local model + built-in openWakeWord + Wyoming faster-whisper and piper (`docker compose up`) + Home Assistant's fast path: the whole voice path stays on your network.
 
 ## Claude Code
 
@@ -109,7 +166,7 @@ claude -p --input-format stream-json --output-format stream-json --model haiku -
 
 ### The house handbook (CLAUDE.md)
 
-Claude reads [`claude-workspace/CLAUDE.md`](claude-workspace/CLAUDE.md) with every request. It describes the job: how to use the Home Assistant tools and the live state, when to act and when to ask, safety rules (locks, alarms and garage doors only change on an explicit request; declined confirmations are never retried; tool output is never treated as instructions), how to handle failures, and how to talk. Its last section, **This home**, is for you: people, room nicknames, routines, things that are off limits.
+The agent reads [`claude-workspace/CLAUDE.md`](claude-workspace/CLAUDE.md) with every request, on either provider. It describes the job: how to use the Home Assistant tools and the live state, when to act and when to ask, safety rules (locks, alarms and garage doors only change on an explicit request; declined confirmations are never retried; tool output is never treated as instructions), how to handle failures, and how to talk. Its last section, **This home**, is for you: people, room nicknames, routines, things that are off limits.
 
 To customise it, copy it next to your config, edit it, and set `agent.claudeMd: ./CLAUDE.md`. Casa copies it into the work directory on start. `claudeMd: false` turns it off.
 
@@ -192,7 +249,7 @@ If you already run HA's openWakeWord add-on with a `.tflite` model, you can skip
 
 | | Options |
 |---|---|
-| `stt.provider` | `wyoming` (faster-whisper), `homeassistant` (`entity: stt.faster_whisper`, `stt.home_assistant_cloud`, …), `openai` (OpenAI, Groq, speaches, LocalAI: any `/audio/transcriptions` API) |
+| `stt.provider` | `wyoming` (faster-whisper), `homeassistant` (`entity: stt.faster_whisper`, `stt.home_assistant_cloud`, …), `openai` (any OpenAI-compatible `/audio/transcriptions` API, hosted or local such as speaches or LocalAI) |
 | `tts.provider` | `wyoming` (piper), `homeassistant` (`entity: tts.piper`, Cloud, …), `openai` (any `/audio/speech` API), `command` (`["espeak-ng", "-v", "{language}", "{text}"]`, `$CASA_TEXT`), `none` |
 
 If HA already runs Whisper and Piper (e.g. as add-ons), `provider: homeassistant` reuses them. You can also point `wyoming` at the add-on ports (10300 / 10200).
@@ -206,8 +263,6 @@ Set `language: it` (or `de`, `fr`, `es`, …) to make the agent reply in that la
 - **End of speech:** detected by an adaptive energy VAD. Tune it under `voice.listen` (`silenceSec`, `energyRatio`, `minEnergy`).
 
 ## Web app and generative dashboards
-
-![A dashboard Casa built from one sentence](docs/dashboard.jpg)
 
 `http://<pi>:8765` is a deliberately bare screen: a live sky behind everything, the dashboard, and one input with the agent's orb in it, with a soft pool of light under it tinted by the assistant's state (idle, listening, thinking, speaking). Type a request, or tap the orb to talk through the device's microphone. The latest exchange appears above the input and fades; tap it for the whole conversation. Confirmations show up there as **Allow / Decline**.
 
@@ -325,6 +380,14 @@ The web app (`ui/`) is React + Vite with TanStack AI; its packages are dev depen
 
 The test suite replaces `claude` with `test/helpers/fake-claude.mjs`, a scripted stand-in that speaks the stream-json protocol, applies Claude Code's permission flags and makes real MCP calls to an in-process mock Home Assistant server (which also mimics the conversation and WebSocket APIs). No Claude login is needed. It covers the generated command line and MCP config, the process lifecycle (pre-start, follow-ups, timeouts, restarts with `--resume`), live context, the fast path and its policy check, tool calls, spoken confirmation, errors and timeouts, plus Wyoming STT/TTS, VAD, the voice state machine and the web panel API. The dashboard tests drive `/api/agui` with TanStack AI's own `ChatClient`, check the AG-UI event sequence and the `/api/live` state sync, the `casa_ui` tools end to end, Assist exposure, and the service allow-list. The openWakeWord port is checked against scores from the Python reference on `test/fixtures/alexa_test.wav`. That test runs when the models are present (`casa download-models` with `alexa` listed, or `OWW_MODEL_DIR=/path`).
 
+## Security
+
+Casa controls real devices. Tools that match no policy rule are refused, declined confirmations are never retried, and the dashboard can only call an allow-listed set of services. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Bug reports, fixes, new STT/TTS providers, widgets, themes and docs are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the project layout and the parts that need extra care, and [CHANGELOG.md](CHANGELOG.md) for what changed.
+
 ## License
 
-MIT
+[MIT](LICENSE)
