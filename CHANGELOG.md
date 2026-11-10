@@ -33,5 +33,5 @@ First public release.
 
 - Docker Compose with Wyoming Whisper and Piper, and a systemd unit for Raspberry Pi.
 
-[Unreleased]: https://github.com/RuggeroCapo/homeassistant-pi-agent/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/RuggeroCapo/homeassistant-pi-agent/releases/tag/v0.1.0
+[Unreleased]: https://github.com/ruxgex/homeassistant-pi-agent/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ruxgex/homeassistant-pi-agent/releases/tag/v0.1.0

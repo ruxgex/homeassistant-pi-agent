@@ -18,11 +18,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/RuggeroCapo/homeassistant-pi-agent.git"
+    "url": "git+https://github.com/ruxgex/homeassistant-pi-agent.git"
   },
-  "homepage": "https://github.com/RuggeroCapo/homeassistant-pi-agent#readme",
+  "homepage": "https://github.com/ruxgex/homeassistant-pi-agent#readme",
   "bugs": {
-    "url": "https://github.com/RuggeroCapo/homeassistant-pi-agent/issues"
+    "url": "https://github.com/ruxgex/homeassistant-pi-agent/issues"
   },
   "type": "module",
   "license": "MIT",

@@ -30,7 +30,7 @@ Casa is a small, self-hosted voice assistant/agent harness:
 Requirements: Node.js ≥ 22, [Claude Code](https://code.claude.com) (`npm install -g @anthropic-ai/claude-code`), and on Linux `alsa-utils` (`arecord`/`aplay`). On macOS, `sox`.
 
 ```bash
-git clone https://github.com/RuggeroCapo/homeassistant-pi-agent && cd homeassistant-pi-agent
+git clone https://github.com/ruxgex/homeassistant-pi-agent && cd homeassistant-pi-agent
 npm install && npm run build
 cp config.example.yaml config.yaml
 cp .env.example .env              # set HA_TOKEN
