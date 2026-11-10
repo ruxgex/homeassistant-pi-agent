@@ -82,7 +82,7 @@ describe("Claude Code invocation", () => {
 	});
 
 	it("translates mcpServers into an --mcp-config document", () => {
-		expect(buildMcpConfig(config.mcpServers, { music: "sse" }, { url: "http://127.0.0.1:9/mcp", token: "secret" })).toEqual({
+		expect(buildMcpConfig(config.mcpServers, { music: "sse" }, [{ name: "casa_approval", url: "http://127.0.0.1:9/mcp", token: "secret" }])).toEqual({
 			mcpServers: {
 				homeassistant: { type: "http", url: "http://ha:8123/api/mcp", headers: { Authorization: "Bearer t" } },
 				weather: { type: "stdio", command: "uvx", args: ["weather-mcp"], env: { CITY: "Rome" } },

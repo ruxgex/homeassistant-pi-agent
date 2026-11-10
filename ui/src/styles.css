@@ -1454,7 +1454,7 @@ main {
 	gap: 8px;
 }
 
-/* Long lists scroll inside the card (the last rows used to be cut off), fading at the edge. */
+/* Long lists scroll inside the card, fading at the edge. */
 .w-list {
 	list-style: none;
 	margin: 8px 0 0;
@@ -2161,7 +2161,7 @@ main {
 	cursor: default;
 }
 
-/* Top right, under the header: at the bottom they covered the reply and the composer. */
+/* Top right, under the header, clear of the reply and the composer. */
 .toasts {
 	position: fixed;
 	z-index: 25;
@@ -2319,13 +2319,6 @@ main {
 
 .theme-error {
 	margin-bottom: 18px;
-}
-
-/* A preview: the controls that would rearrange a real dashboard aren't part of it. */
-.theme-page .cell-x,
-.theme-page .cell-grip,
-.theme-page .cell-size {
-	display: none;
 }
 
 .theme-confirm {

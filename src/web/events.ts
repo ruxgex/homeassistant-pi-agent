@@ -7,6 +7,8 @@ export interface PanelEvent {
 
 /** High-frequency events that are streamed live but not kept in the history sent to new clients. */
 const EPHEMERAL = new Set(["level", "scores", "delta"]);
+const HISTORY_LIMIT = 300;
+const LOG_LIMIT = 500;
 
 /**
  * Fan-out of panel events to connected browsers, with a bounded history for clients that join later.
@@ -18,15 +20,10 @@ export class EventHub {
 	private readonly logs: PanelEvent[] = [];
 	private readonly clients = new Set<(event: PanelEvent) => void>();
 
-	constructor(
-		private readonly limit = 300,
-		private readonly logLimit = 500,
-	) {}
-
 	publish(type: string, data: Record<string, unknown> = {}): PanelEvent {
 		const event: PanelEvent = { ...data, id: ++this.seq, time: Date.now(), type };
 		if (!EPHEMERAL.has(type)) {
-			const [buffer, limit] = type === "log" ? [this.logs, this.logLimit] : [this.history, this.limit];
+			const [buffer, limit] = type === "log" ? [this.logs, LOG_LIMIT] : [this.history, HISTORY_LIMIT];
 			buffer.push(event);
 			if (buffer.length > limit) buffer.splice(0, buffer.length - limit);
 		}

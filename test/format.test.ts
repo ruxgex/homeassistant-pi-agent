@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LoadGate } from "../ui/src/widgets/load-gate";
 import { agenda, dayLabel, fmtCountdown, parseDuration, parseHaDate, timerProgress, visibleDone } from "../ui/src/widgets/format";
-import type { EntityState } from "../ui/src/live";
+import type { EntityState } from "../src/homeassistant/types";
 
 const timer = (state: string, attributes: Record<string, unknown>) => ({ entity_id: "timer.t", state, name: "T", attributes, last_changed: "" }) as EntityState;
 

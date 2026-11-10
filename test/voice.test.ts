@@ -1,14 +1,17 @@
 import { createServer, type Server } from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ConfirmHandler } from "../src/agent/backend.js";
 import type { AskResult, HomeAgent } from "../src/agent/home-agent.js";
 import { buildConfig } from "../src/config/load.js";
 import { setLogLevel } from "../src/util/log.js";
 import type { Microphone, Speaker } from "../src/voice/audio/devices.js";
 import { decodeWav, encodeWav, toMono16k } from "../src/voice/audio/wav.js";
 import { describeAction, isAffirmative } from "../src/voice/i18n.js";
-import { VoicePipeline, type VoiceState } from "../src/voice/pipeline.js";
-import { HomeAssistantLanguage, regionalLanguage, WyomingStt } from "../src/voice/stt.js";
+import type { VoiceState } from "../src/protocol.js";
+import { VoicePipeline } from "../src/voice/pipeline.js";
+import { HomeAssistantLanguage, regionalLanguage } from "../src/voice/language.js";
+import { WyomingStt } from "../src/voice/stt.js";
 import { cleanForSpeech, type TextToSpeech, WyomingTts } from "../src/voice/tts.js";
 import { UtteranceRecorder } from "../src/voice/vad.js";
 import type { WakeDetection, WakeWordDetector } from "../src/voice/wakeword/types.js";
@@ -182,7 +185,10 @@ describe("VoicePipeline", () => {
 		const spoken: string[] = [];
 		const states: VoiceState[] = [];
 		const agent = {
-			confirm: undefined,
+			confirm: undefined as ConfirmHandler | undefined,
+			setConfirmHandler(handler: ConfirmHandler) {
+				this.confirm = handler;
+			},
 			ask: async (text: string): Promise<AskResult> => {
 				asked.push(text);
 				await onAsk?.(agent);
@@ -287,7 +293,7 @@ describe("VoicePipeline", () => {
 	it("lets the panel answer a spoken confirmation", async () => {
 		let approved: boolean | undefined;
 		const { pipeline, spoken } = setup(["ok"], ["turn off the lights"], async (agent) => {
-			approved = await agent.confirm!({ toolName: "HassTurnOff", label: "HassTurnOff", args: { name: "lights" } });
+			approved = await (agent as unknown as { confirm: ConfirmHandler }).confirm({ toolName: "HassTurnOff", label: "HassTurnOff", args: { name: "lights" } });
 		});
 		pipeline.confirmations.on("request", (c) => setTimeout(() => pipeline.confirmations.answer(c.id, true), 20));
 		pipeline.enqueue(wakeFrame());

@@ -1,3 +1,29 @@
+/** Casa records, detects and transcribes speech as mono 16-bit PCM at this rate. */
+export const SAMPLE_RATE = 16000;
+
+/** The bytes of PCM samples, without copying. */
+export function pcmBytes(samples: Int16Array): Buffer {
+	return Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+}
+
+const MIME_TYPES = { wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", mp3: "audio/mpeg" } as const;
+export type AudioFormat = keyof typeof MIME_TYPES;
+
+/** The container of an audio file, from its first bytes. */
+export function audioFormat(buf: Buffer): AudioFormat | undefined {
+	const head = buf.toString("ascii", 0, 4);
+	if (head === "RIFF") return "wav";
+	if (head === "OggS") return "ogg";
+	if (head === "fLaC") return "flac";
+	if (head.startsWith("ID3") || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) return "mp3";
+	return undefined;
+}
+
+export function audioMimeType(buf: Buffer): string {
+	const format = audioFormat(buf);
+	return format ? MIME_TYPES[format] : "application/octet-stream";
+}
+
 export interface PcmAudio {
 	sampleRate: number;
 	channels: number;
@@ -6,8 +32,8 @@ export interface PcmAudio {
 	data: Buffer;
 }
 
-export function encodeWav(pcm: Buffer | Int16Array, sampleRate = 16000, channels = 1, width = 2): Buffer {
-	const data = Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+export function encodeWav(pcm: Buffer | Int16Array, sampleRate = SAMPLE_RATE, channels = 1, width = 2): Buffer {
+	const data = Buffer.isBuffer(pcm) ? pcm : pcmBytes(pcm);
 	const header = Buffer.alloc(44);
 	header.write("RIFF", 0);
 	header.writeUInt32LE(36 + data.length, 4);
@@ -47,7 +73,7 @@ export function decodeWav(buf: Buffer): PcmAudio {
 	throw new Error("WAV file has no data chunk");
 }
 
-/** Convert 16-bit PCM to mono 16 kHz using channel averaging and linear interpolation. */
+/** Convert 16-bit PCM to mono at SAMPLE_RATE using channel averaging and linear interpolation. */
 export function toMono16k(audio: PcmAudio): Int16Array {
 	if (audio.width !== 2) throw new Error(`Only 16-bit audio is supported (got ${audio.width * 8}-bit)`);
 	const frames = audio.data.length / (2 * audio.channels);
@@ -57,8 +83,8 @@ export function toMono16k(audio: PcmAudio): Int16Array {
 		for (let c = 0; c < audio.channels; c++) sum += audio.data.readInt16LE((i * audio.channels + c) * 2);
 		mono[i] = sum / audio.channels;
 	}
-	if (audio.sampleRate === 16000) return Int16Array.from(mono, (v) => Math.round(v));
-	const ratio = audio.sampleRate / 16000;
+	if (audio.sampleRate === SAMPLE_RATE) return Int16Array.from(mono, (v) => Math.round(v));
+	const ratio = audio.sampleRate / SAMPLE_RATE;
 	const out = new Int16Array(Math.floor(frames / ratio));
 	for (let i = 0; i < out.length; i++) {
 		const pos = i * ratio;

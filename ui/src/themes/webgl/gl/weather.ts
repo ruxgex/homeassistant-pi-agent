@@ -76,10 +76,6 @@ export function setSky(sky: SkyParams | undefined): void {
 	target = sky;
 }
 
-export function currentSky(): Readonly<SkyParams> {
-	return cur;
-}
-
 /**
  * The shared weather uniforms at frame time `t` (performance.now() ms). The first surface to ask
  * in a frame advances the easing; the rest get the same values.

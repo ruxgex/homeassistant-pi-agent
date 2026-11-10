@@ -1,4 +1,5 @@
 import { type ButtonHTMLAttributes, type FormEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { SAVE_NAME_MAX } from "../../src/protocol";
 import { useCoarsePointer } from "./touch";
 
 const ARMED_MS = 4000;
@@ -90,7 +91,7 @@ export function NameSheet({ suggestions, onSave, onClose }: { suggestions: strin
 				<input
 					ref={input}
 					value={name}
-					maxLength={80}
+					maxLength={SAVE_NAME_MAX}
 					onChange={(e) => setName(e.target.value)}
 					onFocus={(e) => e.currentTarget.select()}
 					aria-label="Session name"

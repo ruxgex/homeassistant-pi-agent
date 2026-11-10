@@ -1,7 +1,20 @@
+import { LIVE_CONTEXT_TOOL } from "../homeassistant/types.js";
+
+const HOME_STATE_TAG = "home_state";
+const HOME_STATE = new RegExp(`<${HOME_STATE_TAG}>[\\s\\S]*?</${HOME_STATE_TAG}>\\s*`, "g");
+
+/** A user message from `buildUserMessage` without its snapshot of the home. */
+export function stripHomeState(message: string): string {
+	return message.replace(HOME_STATE, "");
+}
+
+/** Voice replies are spoken; text replies are read. */
+export type AgentMode = "voice" | "text";
+
 export interface PromptOptions {
 	name: string;
 	language: string;
-	mode: "voice" | "text";
+	mode: AgentMode;
 	/** Instructions and prompts published by MCP servers. */
 	serverContext?: { server: string; text: string }[];
 	instructions?: string;
@@ -30,7 +43,7 @@ export function buildSystemPrompt(opts: PromptOptions): string {
 			"",
 			"Guidelines:",
 			"- Use the available tools to look up device states and to control devices. Never claim an action happened unless a tool call succeeded.",
-			"- Refer to devices, areas and floors by the names the user uses. If you are unsure which device is meant or what its state is, read the live state first (e.g. GetLiveContext) instead of guessing.",
+			`- Refer to devices, areas and floors by the names the user uses. If you are unsure which device is meant or what its state is, read the live state first (e.g. ${LIVE_CONTEXT_TOOL}) instead of guessing.`,
 			"- Act right away on clear requests. Ask one short clarifying question only when a request is ambiguous or could be unsafe.",
 			"- Group related changes into as few tool calls as possible (e.g. turn off a whole area instead of each light).",
 			"- If a tool fails, or the user declines an action, say so briefly and suggest what they can do.",
@@ -54,7 +67,7 @@ export function buildSystemPrompt(opts: PromptOptions): string {
 		[
 			"How requests arrive:",
 			"- Each user message starts with the current date and time.",
-			"- It may include <home_state>, a snapshot of Home Assistant's live context taken just before the request. Use it to resolve device names and to answer questions about states; call GetLiveContext only if you need fresher data, for example to check the result of an action.",
+			`- It may include <${HOME_STATE_TAG}>, a snapshot of Home Assistant's live context taken just before the request. Use it to resolve device names and to answer questions about states; call ${LIVE_CONTEXT_TOOL} only if you need fresher data, for example to check the result of an action.`,
 			"- It may include <handled_by_home_assistant>: earlier requests that Home Assistant's own intent matcher already carried out. Treat them as part of this conversation.",
 			"- The user's words follow in <request>.",
 		].join("\n"),
@@ -86,7 +99,7 @@ export function buildUserMessage(opts: UserMessageOptions): string {
 	const when = now.toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" });
 	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const parts = [`Current date and time: ${when} (${tz}).`];
-	if (opts.liveContext?.trim()) parts.push(`<home_state>\n${opts.liveContext.trim()}\n</home_state>`);
+	if (opts.liveContext?.trim()) parts.push(`<${HOME_STATE_TAG}>\n${opts.liveContext.trim()}\n</${HOME_STATE_TAG}>`);
 	if (opts.handled?.length) {
 		parts.push(
 			`<handled_by_home_assistant>\n${opts.handled.map((h) => `User: ${h.request}\nHome Assistant: ${h.reply}`).join("\n\n")}\n</handled_by_home_assistant>`,
@@ -94,4 +107,9 @@ export function buildUserMessage(opts: UserMessageOptions): string {
 	}
 	parts.push(`<request>\n${opts.text}\n</request>`);
 	return parts.join("\n\n");
+}
+
+/** A reply that asks the user something; voice mode reopens the microphone after one (see the prompt). */
+export function endsWithQuestion(reply: string): boolean {
+	return /[?？]\s*$/.test(reply);
 }

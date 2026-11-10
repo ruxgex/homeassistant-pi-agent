@@ -1,4 +1,5 @@
 import { createLogger } from "../../util/log.js";
+import { pcmBytes } from "../audio/wav.js";
 import { AUDIO_FORMAT, WyomingClient } from "../wyoming/client.js";
 import type { WakeDetection, WakeWordDetector } from "./types.js";
 
@@ -47,7 +48,7 @@ export class WyomingWakeWord implements WakeWordDetector {
 			if (!this.client) return undefined;
 		}
 		try {
-			this.client.send("audio-chunk", { ...AUDIO_FORMAT }, Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength));
+			this.client.send("audio-chunk", { ...AUDIO_FORMAT }, pcmBytes(samples));
 		} catch (err) {
 			log.warn(`Lost wake word connection: ${(err as Error).message}`);
 			this.client.close();

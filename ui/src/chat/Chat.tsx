@@ -1,10 +1,13 @@
 import { fetchServerSentEvents, type UIMessage, useChat } from "@tanstack/ai-react";
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type Confirmation, CSRF_HEADER, TOOL_ERROR_PREFIX } from "../../../src/protocol";
 import { api } from "../api";
-import { type Confirmation, onCustom, useLive } from "../live";
+import { onVoiceTurn, useLive } from "../live";
 import { usePack } from "../themes/store";
 import type { Mood } from "../themes/types";
+import { toastError } from "../toast";
 import { useCoarsePointer } from "../touch";
+import { useChatCommands } from "./commands";
 
 /** crypto.randomUUID needs a secure context; the panel is often plain http on the LAN. */
 export function newId(): string {
@@ -50,7 +53,7 @@ function toolsOf(messages: readonly UIMessage[], from: number): ToolChip[] {
 	const results = new Map<string, boolean>();
 	for (const m of messages.slice(from)) {
 		for (const p of m.parts) {
-			if (p.type === "tool-result") results.set(p.toolCallId, p.state === "error" || (typeof p.content === "string" && p.content.startsWith("Error:")));
+			if (p.type === "tool-result") results.set(p.toolCallId, p.state === "error" || (typeof p.content === "string" && p.content.startsWith(TOOL_ERROR_PREFIX)));
 		}
 	}
 	for (const m of messages.slice(from)) {
@@ -62,6 +65,8 @@ function toolsOf(messages: readonly UIMessage[], from: number): ToolChip[] {
 }
 
 const NO_CONFIRMATIONS: Confirmation[] = [];
+/** A reply this long after the spoken request belongs to something else (a typed request, say). */
+const VOICE_REPLY_WINDOW_MS = 120_000;
 
 interface VoiceTurn {
 	user?: string;
@@ -91,7 +96,7 @@ export function Chat({
 	onMessages?: (messages: readonly UIMessage[]) => void;
 }) {
 	const { Presence } = usePack();
-	const connection = useMemo(() => fetchServerSentEvents("/api/agui", { headers: { "X-Casa": "1" } }), []);
+	const connection = useMemo(() => fetchServerSentEvents("/api/agui", { headers: { [CSRF_HEADER.name]: CSRF_HEADER.value } }), []);
 	const forwardedProps = useMemo(() => ({ speak }), [speak]);
 	const chat = useChat({ threadId, connection, forwardedProps, initialMessages });
 	useEffect(() => onMessages?.(chat.messages), [chat.messages, onMessages]);
@@ -110,10 +115,9 @@ export function Chat({
 	// Spoken requests (wake word, push-to-talk) whisper here too.
 	useEffect(
 		() =>
-			onCustom((name, value) => {
-				if (name === "casa.request" && value?.source !== "text") setVoiceTurn({ user: value.text, at: Date.now() });
-				else if (name === "casa.transcript") setVoiceTurn((v) => ({ ...v, user: value.text, at: Date.now() }));
-				else if (name === "casa.reply") setVoiceTurn((v) => (v && Date.now() - v.at < 120_000 ? { ...v, reply: value.text, at: Date.now() } : v));
+			onVoiceTurn({
+				heard: (text) => setVoiceTurn({ user: text, at: Date.now() }),
+				reply: (text) => setVoiceTurn((v) => (v && Date.now() - v.at < VOICE_REPLY_WINDOW_MS ? { ...v, reply: text, at: Date.now() } : v)),
 			}),
 		[],
 	);
@@ -152,12 +156,6 @@ export function Chat({
 		void chat.sendMessage(t);
 	};
 
-	useEffect(() => {
-		const onSuggest = (e: Event) => send(undefined, (e as CustomEvent<string>).detail);
-		window.addEventListener("casa:ask", onSuggest);
-		return () => window.removeEventListener("casa:ask", onSuggest);
-	});
-
 	const messages = chat.messages;
 	const lastUser = messages.map((m) => m.role).lastIndexOf("user");
 	const showVoice = !!voiceTurn && voiceTurn.at > chatAt && !chat.isLoading;
@@ -171,29 +169,27 @@ export function Chat({
 				.filter(Boolean)
 				.join("\n\n");
 	const tools = showVoice ? [] : toolsOf(messages, Math.max(lastUser, 0));
-	const mood: Mood = chat.isLoading && voice === "idle" ? "thinking" : (voice as Mood);
+	const mood: Mood = chat.isLoading && voice === "idle" ? "thinking" : voice;
 	const busy = chat.isLoading || voice !== "idle";
-	const fail = (err: unknown) => window.dispatchEvent(new CustomEvent("casa:toast", { detail: (err as Error).message }));
 	const talkOrStop = () => {
 		if (chat.isLoading) chat.stop();
 		if (busy) {
-			void api.cancel().catch(fail);
+			void api.cancel().catch(toastError);
 			return;
 		}
 		navigator.vibrate?.(10);
 		setTalkPending(true);
 		void api
 			.talk()
-			.catch(fail)
+			.catch(toastError)
 			.finally(() => setTalkPending(false));
 	};
 	// The orb on the empty screen talks too, and this is the one place that knows what a press should stop.
-	useEffect(() => {
-		const onTalk = () => {
+	useChatCommands({
+		ask: (t) => send(undefined, t),
+		talkOrStop: () => {
 			if (!talkPending) talkOrStop();
-		};
-		window.addEventListener("casa:talk", onTalk);
-		return () => window.removeEventListener("casa:talk", onTalk);
+		},
 	});
 	const presence = <Presence mood={mood} level={level} className="orb-mini" />;
 
@@ -303,7 +299,10 @@ function ConfirmCard({ c }: { c: Confirmation }) {
 	const [busy, setBusy] = useState(false);
 	const answer = (approve: boolean) => {
 		setBusy(true);
-		void api.confirm(c.id, approve).catch(() => setBusy(false));
+		void api.confirm(c.id, approve).catch((err) => {
+			setBusy(false);
+			toastError(err);
+		});
 	};
 	const args = c.args && typeof c.args === "object" ? Object.values(c.args as Record<string, unknown>).filter((v) => typeof v === "string" || typeof v === "number") : [];
 	return (

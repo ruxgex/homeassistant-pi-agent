@@ -1,12 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { ConfirmRequest } from "./home-agent.js";
+import type { Confirmation, ConfirmRequest } from "../protocol.js";
 
-export interface PendingConfirmation extends ConfirmRequest {
-	id: string;
-	createdAt: number;
-	expiresAt: number;
-}
+/** How long a confirmation waits for an answer before it counts as a no. */
+const CONFIRM_TIMEOUT_MS = 60_000;
 
 export interface ConfirmationResolved {
 	id: string;
@@ -27,13 +24,14 @@ export interface ConfirmationTicket {
  * Collects tool confirmations that can be answered from outside the agent loop (the web panel).
  * Each request becomes a ticket; whoever answers first (panel button, spoken yes/no, timeout) wins.
  */
-export class ConfirmBroker extends EventEmitter<{ request: [PendingConfirmation]; resolved: [ConfirmationResolved] }> {
-	private readonly open = new Map<string, { info: PendingConfirmation; resolve: (v: boolean | undefined) => void; timer: NodeJS.Timeout }>();
+export class ConfirmBroker extends EventEmitter<{ request: [Confirmation]; resolved: [ConfirmationResolved] }> {
+	private readonly open = new Map<string, { info: Confirmation; resolve: (v: boolean | undefined) => void; timer: NodeJS.Timeout }>();
 
-	request(req: ConfirmRequest, timeoutMs = 60000): ConfirmationTicket {
+	request(req: ConfirmRequest): ConfirmationTicket {
+		const timeoutMs = CONFIRM_TIMEOUT_MS;
 		const id = randomUUID();
 		const now = Date.now();
-		const info: PendingConfirmation = { ...req, id, createdAt: now, expiresAt: now + timeoutMs };
+		const info: Confirmation = { ...req, id, createdAt: now, expiresAt: now + timeoutMs };
 		let resolveFn!: (v: boolean | undefined) => void;
 		const result = new Promise<boolean | undefined>((resolve) => (resolveFn = resolve));
 		const timer = setTimeout(() => this.close(id, undefined, "timeout"), timeoutMs);
@@ -53,7 +51,7 @@ export class ConfirmBroker extends EventEmitter<{ request: [PendingConfirmation]
 		for (const id of [...this.open.keys()]) this.close(id, undefined, "cancelled");
 	}
 
-	get pending(): PendingConfirmation[] {
+	get pending(): Confirmation[] {
 		return [...this.open.values()].map((p) => p.info);
 	}
 

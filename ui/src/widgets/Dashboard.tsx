@@ -1,11 +1,9 @@
 import { type KeyboardEvent, type PointerEvent as RPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api } from "../api";
-import type { Widget } from "../live";
+import { WIDGET_SIZES, type Widget, type WidgetSize as Size } from "../../../src/dashboard/types";
+import { useHome } from "../home";
 import { usePack } from "../themes/store";
 import { WidgetView } from "./Widgets";
 
-type Size = Widget["size"];
-const SIZES: Size[] = ["s", "m", "l", "xl"];
 /** Grid cells (columns × rows) each size spans; see .cell.size-* in styles.css. */
 const SPAN: Record<Size, [number, number]> = { s: [1, 1], m: [2, 1], l: [2, 2], xl: [4, 2] };
 
@@ -47,19 +45,18 @@ interface Resizing {
 
 export interface DashboardProps {
 	widgets: Widget[];
-	demo?: boolean;
-	onRemove?: (id: string) => void;
-	/** Commit a move to a position (0-based). Defaults to the server; in demo mode it stays on screen. */
-	onMove?: (id: string, index: number) => Promise<unknown> | void;
-	/** Commit a new size. Defaults to the server; in demo mode it stays on screen. */
-	onResize?: (id: string, size: Size) => Promise<unknown> | void;
+	/** Show the controls that remove, move and resize widgets (default true). */
+	editable?: boolean;
 }
+
+/** The next size a tap on the corner steps to. */
+const nextSize = (size: Size): Size => WIDGET_SIZES[(WIDGET_SIZES.indexOf(size) + 1) % WIDGET_SIZES.length];
 
 /** The size whose span is closest to a (fractional) number of columns and rows. */
 function nearestSize(cols: number, rows: number, gridCols: number): Size {
 	let best: Size = "s";
 	let dist = Infinity;
-	for (const s of SIZES) {
+	for (const s of WIDGET_SIZES) {
 		const [c, r] = SPAN[s];
 		const d = Math.hypot(Math.min(c, gridCols) - cols, r - rows);
 		if (d < dist - 1e-6) {
@@ -70,16 +67,13 @@ function nearestSize(cols: number, rows: number, gridCols: number): Size {
 	return best;
 }
 
-function toast(text: string) {
-	window.dispatchEvent(new CustomEvent("casa:toast", { detail: text }));
-}
-
 /**
  * The agent-built grid. New widgets dissolve in one after another, removed ones burn away
  * where they stood, and updated ones change in place. People can also rearrange it by hand:
  * the grip (top right, beside the ×) drags a widget to another place, the corner (bottom right) resizes it.
  */
-export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: DashboardProps) {
+export function Dashboard({ widgets, editable = true }: DashboardProps) {
+	const home = useHome();
 	const budget = usePack().widgetBudget ?? Number.POSITIVE_INFINITY;
 	const [slots, setSlots] = useState<Slot[]>(() => widgets.map((w, i) => ({ widget: w, leaving: false, delay: i * 90 })));
 	const prev = useRef(widgets);
@@ -150,23 +144,19 @@ export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: Dashboa
 	});
 
 	const commitMove = (id: string, next: string[]) => {
-		// The server's list holds only the widgets that are staying.
-		const index = next.filter((x) => widgets.some((w) => w.id === x)).indexOf(id);
-		const done = onMove ? onMove(id, index) : demo ? undefined : api.layoutWidget(id, { index });
-		Promise.resolve(done).catch((err: Error) => {
-			setOrder(undefined);
-			toast(err.message);
-		});
+		// The home counts positions among all its widgets: this grid may show only some, and some leaving.
+		const all = (home.snapshot()?.dashboard.widgets ?? []).map((w) => w.id).filter((x) => x !== id);
+		const after = next.slice(next.indexOf(id) + 1).find((x) => all.includes(x));
+		void home.layoutWidget(id, { index: after ? all.indexOf(after) : all.length }).then((ok) => ok || setOrder(undefined));
 	};
 
 	const commitSize = (id: string, size: Size) => {
-		const done = onResize ? onResize(id, size) : demo ? undefined : api.layoutWidget(id, { size });
-		Promise.resolve(done).catch((err: Error) => {
+		void home.layoutWidget(id, { size }).then((ok) => {
+			if (ok) return;
 			setSizes((s) => {
 				const { [id]: _, ...rest } = s;
 				return rest;
 			});
-			toast(err.message);
 		});
 	};
 
@@ -222,7 +212,6 @@ export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: Dashboa
 			d.x = e.clientX;
 			d.y = e.clientY;
 			follow();
-			// Over another widget: take its place.
 			let over: string | undefined;
 			for (const [id, el] of cells.current) {
 				if (id === d.id) continue;
@@ -253,7 +242,6 @@ export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: Dashboa
 		drag.current = undefined;
 		setActive(undefined);
 		if (d.kind === "move") {
-			// Settle into the slot it was dropped on.
 			const el = cells.current.get(d.id);
 			if (el) {
 				el.style.transition = "transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)";
@@ -269,7 +257,7 @@ export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: Dashboa
 			setSizes((s) => ({ ...s, [d.id]: d.before }));
 		} else if (!d.moved) {
 			// A tap on the corner steps through the sizes.
-			const next = SIZES[(SIZES.indexOf(d.before) + 1) % SIZES.length];
+			const next = nextSize(d.before);
 			setSizes((s) => ({ ...s, [d.id]: next }));
 			commitSize(d.id, next);
 		} else if (now !== d.before) commitSize(d.id, now);
@@ -307,14 +295,14 @@ export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: Dashboa
 						}}
 						className={`cell size-${size}${busy ? ` ${active.kind === "move" ? "dragging" : "sizing"}` : ""}`}
 					>
-						<WidgetView widget={widget} leaving={s.leaving} onLeft={() => dropSlot(s.widget.id)} revealDelay={s.delay} demo={demo} />
-						{!s.leaving ? (
+						<WidgetView widget={widget} leaving={s.leaving} onLeft={() => dropSlot(s.widget.id)} revealDelay={s.delay} />
+						{editable && !s.leaving ? (
 							<>
 								<button
 									type="button"
 									className="cell-x"
 									aria-label={`Remove ${name}`}
-									onClick={() => (onRemove ? onRemove(s.widget.id) : void api.removeWidget(s.widget.id))}
+									onClick={() => void home.removeWidget(s.widget.id)}
 								>
 									×
 								</button>
@@ -339,7 +327,7 @@ export function Dashboard({ widgets, demo, onRemove, onMove, onResize }: Dashboa
 									onClick={(e) => {
 										// Pointer taps are handled on release; this is the keyboard.
 										if (e.detail === 0) {
-											const next = SIZES[(SIZES.indexOf(size) + 1) % SIZES.length];
+											const next = nextSize(size);
 											setSizes((x) => ({ ...x, [s.widget.id]: next }));
 											commitSize(s.widget.id, next);
 										}

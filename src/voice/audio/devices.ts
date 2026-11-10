@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLogger } from "../../util/log.js";
+import { audioFormat, SAMPLE_RATE } from "./wav.js";
 
 const log = createLogger("audio");
 
@@ -16,16 +17,16 @@ export function commandExists(cmd: string): boolean {
 	return commandCache.get(cmd)!;
 }
 
-/** Default recorder producing raw 16 kHz, 16-bit, mono PCM on stdout. */
+/** Default recorder producing raw SAMPLE_RATE, 16-bit, mono PCM on stdout. */
 export function defaultInputCommand(device?: string): string[] {
 	if (process.platform === "darwin" || (!commandExists("arecord") && commandExists("sox"))) {
-		return ["sox", "-q", "-d", "-t", "raw", "-r", "16000", "-e", "signed-integer", "-b", "16", "-c", "1", "-"];
+		return ["sox", "-q", "-d", "-t", "raw", "-r", String(SAMPLE_RATE), "-e", "signed-integer", "-b", "16", "-c", "1", "-"];
 	}
 	if (commandExists("arecord") || process.platform === "linux") {
-		return ["arecord", "-q", "-t", "raw", "-f", "S16_LE", "-r", "16000", "-c", "1", ...(device ? ["-D", device] : []), "-"];
+		return ["arecord", "-q", "-t", "raw", "-f", "S16_LE", "-r", String(SAMPLE_RATE), "-c", "1", ...(device ? ["-D", device] : []), "-"];
 	}
 	if (commandExists("ffmpeg")) {
-		return ["ffmpeg", "-loglevel", "quiet", "-f", "dshow", "-i", `audio=${device ?? "default"}`, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"];
+		return ["ffmpeg", "-loglevel", "quiet", "-f", "dshow", "-i", `audio=${device ?? "default"}`, "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "s16le", "-"];
 	}
 	throw new Error("No audio recorder found. Install alsa-utils (arecord) or sox, or set voice.audio.inputCommand.");
 }
@@ -113,8 +114,9 @@ export class Speaker {
 
 	async play(audio: Buffer, opts: PlayOptions = {}): Promise<void> {
 		if (opts.signal?.aborted) return;
-		const isWav = audio.toString("ascii", 0, 4) === "RIFF";
-		const ext = isWav ? "wav" : audio.toString("ascii", 0, 3) === "ID3" || (audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0) ? "mp3" : "audio";
+		const format = audioFormat(audio);
+		const isWav = format === "wav";
+		const ext = format ?? "audio";
 		const template = this.resolveCommand(isWav);
 		const usesFile = template.some((a) => a.includes("{file}"));
 		let dir: string | undefined;

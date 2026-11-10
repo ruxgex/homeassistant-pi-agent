@@ -1,18 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Dashboard } from "./schema.js";
-
-/** A named snapshot of a session: the dashboard the agent built and the chat that led to it. */
-export interface SavedSession {
-	id: string;
-	name: string;
-	savedAt: number;
-	dashboard: Dashboard;
-	/** The chat as the browser shows it (opaque to the server). */
-	messages: unknown[];
-}
-
-export type SavedSummary = Pick<SavedSession, "id" | "name" | "savedAt"> & { widgets: number; messages: number };
+import type { Dashboard, SavedSession, SavedSummary } from "./types.js";
 
 const MAX_SAVES = 200;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;

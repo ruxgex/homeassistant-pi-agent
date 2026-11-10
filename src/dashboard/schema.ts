@@ -1,13 +1,6 @@
 import { type Static, Type } from "typebox";
-
-/**
- * The widget catalog the agent composes dashboards from. The web app renders every kind in the
- * theme each device picked (ui/src/widgets, ui/src/themes), so the descriptions here, which are
- * what Claude reads, say what a widget does and not what it looks like.
- */
-export type WidgetKind = "light" | "toggle" | "scene" | "gauge" | "stat" | "chart" | "climate" | "weather" | "media" | "cover" | "entities" | "note" | "plot" | "bar" | "calendar" | "tasks" | "timer";
-export const WIDGET_SIZES = ["s", "m", "l", "xl"] as const;
-export type WidgetSize = (typeof WIDGET_SIZES)[number];
+import { NO_VALUE_STATES } from "../homeassistant/types.js";
+import { CALENDAR_DAYS, PLOT_SERIES_KINDS, type PlotSeries, type PlotSeriesKind, WIDGET_SIZES, type Widget, type WidgetKind, type WidgetSize } from "./types.js";
 
 interface KindSpec {
 	/** Entity domains it accepts; empty = any. */
@@ -19,8 +12,15 @@ interface KindSpec {
 	numeric?: boolean;
 	size: WidgetSize;
 	about: string;
+	/** Checks the kind's props and puts them in the form the web app draws; problems are written for Claude to fix. */
+	props?: (props: Record<string, unknown>, ids: string[], entities: EntityLookup | undefined, problems: string[]) => Record<string, unknown>;
 }
 
+/**
+ * The widget catalog the agent composes dashboards from. The web app renders every kind in the
+ * theme each device picked (ui/src/widgets, ui/src/themes), so the descriptions here, which are
+ * what Claude reads, say what a widget does and not what it looks like.
+ */
 export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
 	light: { domains: ["light"], max: 8, size: "s", about: "Lights in their real colour. Tap toggles, drag sets brightness. Several lights become a room strip." },
 	toggle: { domains: ["switch", "input_boolean", "fan"], max: 8, size: "s", about: "On/off switches." },
@@ -31,13 +31,19 @@ export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
 	climate: { domains: ["climate"], max: 1, size: "m", about: "Thermostat dial; +/- changes the set point." },
 	weather: { domains: ["weather"], max: 1, size: "m", about: "Conditions with temperature, humidity and wind. The top of the screen already shows the temperature and conditions outside, so add this only when asked for weather details." },
 	media: { domains: ["media_player"], max: 1, size: "m", about: "Now playing with transport controls." },
-	cover: { domains: ["cover"], max: 4, size: "s", about: "Blinds and shutters at their position; drag to move." },
+	cover: {
+		domains: ["cover"],
+		max: 4,
+		size: "s",
+		about: "Blinds and shutters at their position; drag to move.",
+	},
 	entities: { domains: [], max: 12, size: "m", about: "A compact list of any entities and their states." },
-	note: { domains: [], max: 0, size: "m", about: "Text you write: summaries, tips, answers. props.text (markdown: # heading, **bold**, - lists), props.icon (one emoji)." },
+	note: { domains: [], max: 0, size: "m", props: normalizeNote, about: "Text you write: summaries, tips, answers. props.text (markdown: # heading, **bold**, - lists), props.icon (one emoji)." },
 	plot: {
 		domains: [],
 		max: 0,
 		size: "l",
+		props: (props, _ids, _entities, problems) => normalizePlot(props, problems),
 		about:
 			"Line chart of numbers you supply instead of a live sensor: forecasts, simulations, what-if scenarios and experiments (predicted consumption, a home battery's charge, two ways to charge a car). It doesn't update by itself. props: series (up to 4, one per scenario: {label, kind: actual|forecast|simulated, points: [{x, y}]}), where actual means measured, forecast comes from a forecast service and simulated is what you worked out yourself; x is an ISO time with offset or as a number, the same on every series; unit (one per plot, so use two plots for kWh and %); xLabel (for a number axis); assumptions (one short line saying what the numbers assume, required unless every series is actual).",
 	},
@@ -47,16 +53,22 @@ export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
 		optional: true,
 		numeric: true,
 		size: "m",
+		props: (props, ids, entities, problems) => (ids.length ? checkLiveBars(props, ids, entities, problems) : normalizeBars(props, problems)),
 		about:
 			"Bar chart comparing amounts. Give either 2 to 8 numeric entities with the same unit, which stay live, or props.bars (2 to 24, [{label, value}] in reading order, labels short), for amounts you worked out or read from history such as energy per day. With props.bars: unit, source (actual|forecast|simulated, where actual means measured) and assumptions (one short line, required unless source is actual). Use a plot for a trend over time.",
 	},
-	calendar: { domains: ["calendar"], max: 4, size: "l", about: "Upcoming events of up to 4 calendars, by day. props: days (how far ahead, default 7, at most 31)." },
+	calendar: { domains: ["calendar"], max: 4, size: "l", props: checkCalendar, about: `Upcoming events of up to 4 calendars, by day. props: days (how far ahead, default ${CALENDAR_DAYS.default}, at most ${CALENDAR_DAYS.max}).` },
 	tasks: { domains: ["todo"], max: 1, size: "l", about: "One to-do list. People can tick off tasks and add new ones." },
 	timer: {
 		domains: ["timer"],
 		max: 1,
 		optional: true,
 		size: "s",
+		props: (props, ids, _entities, problems) => {
+			if (!ids.length) return normalizeCountdown(props, problems);
+			if (props.seconds !== undefined) problems.push("timer takes a timer entity or props.seconds, not both");
+			return props;
+		},
 		about:
 			"A countdown. Give a Home Assistant timer entity, which people can start, pause and cancel, or props.seconds (1 to 86400) for a one-off countdown that starts now and has no controls; sending it again with the same id and seconds keeps it running, so you can rename or resize it; to start it over, add props.restart: true.",
 	},
@@ -85,45 +97,11 @@ export const WidgetSchema = Type.Object(
 
 export type WidgetInput = Omit<Static<typeof WidgetSchema>, "kind" | "size"> & { kind: WidgetKind; size?: WidgetSize };
 
-export interface Widget {
-	id: string;
-	kind: WidgetKind;
-	title?: string;
-	entities: string[];
-	size: WidgetSize;
-	accent?: string;
-	props: Record<string, unknown>;
-}
-
-export interface Dashboard {
-	title: string;
-	subtitle?: string;
-	widgets: Widget[];
-	updatedAt: number;
-}
-
-/** In the Casa theme each widget is a WebGL context, and browsers keep ~16 alive (the backdrop and orb use two). */
-export const MAX_WIDGETS = 12;
-
-export const PLOT_SERIES_KINDS = ["actual", "forecast", "simulated"] as const;
-export type PlotSeriesKind = (typeof PLOT_SERIES_KINDS)[number];
 const MAX_PLOT_SERIES = 4;
 const MAX_PLOT_POINTS = 200;
 const MIN_BARS = 2;
 const MAX_BARS = 24;
 const MAX_TIMER_SECONDS = 86_400;
-const MAX_CALENDAR_DAYS = 31;
-
-/** What the web app draws: x as a number (ms since the epoch on a time axis), sorted by x. */
-export interface PlotSeries {
-	label: string;
-	kind: PlotSeriesKind;
-	points: [number, number][];
-}
-
-export function emptyDashboard(): Dashboard {
-	return { title: "", widgets: [], updatedAt: 0 };
-}
 
 /** Text for the tool descriptions: one line per widget kind. */
 export function catalogText(): string {
@@ -144,6 +122,9 @@ export function slug(text: string): string {
 	);
 }
 
+/** Anything not said to be real is shown as a simulation, never as fact. */
+const provenance = (v: unknown) => (v === undefined ? "simulated" : (v as PlotSeriesKind));
+
 const trimmed = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
 
 /** Check a plot's data and put it in the form the web app draws. Problems are written for Claude to fix. */
@@ -161,8 +142,7 @@ function normalizePlot(props: Record<string, unknown>, problems: string[]): Reco
 		const name = trimmed(s.label, 40) ?? "";
 		if (!name) problems.push(`series ${i + 1} needs a label`);
 		else if (series.some((other) => other.label === name)) problems.push(`series ${i + 1}: the label "${name}" is already used`);
-		// Anything not said to be real is shown as a simulation, never as fact.
-		const kind = s.kind === undefined ? "simulated" : (s.kind as PlotSeriesKind);
+		const kind = provenance(s.kind);
 		if (!PLOT_SERIES_KINDS.includes(kind)) problems.push(`series ${i + 1}: kind must be ${PLOT_SERIES_KINDS.join(", ")}`);
 		const rawPoints = Array.isArray(s.points) ? s.points : [];
 		if (rawPoints.length < 2 || rawPoints.length > MAX_PLOT_POINTS) problems.push(`series ${i + 1} needs 2 to ${MAX_PLOT_POINTS} points`);
@@ -197,7 +177,7 @@ function normalizePlot(props: Record<string, unknown>, problems: string[]): Reco
 function normalizeBars(props: Record<string, unknown>, problems: string[]): Record<string, unknown> {
 	const input = props.bars;
 	if (!Array.isArray(input) || input.length < MIN_BARS || input.length > MAX_BARS) {
-		problems.push(`bar needs 2 to 8 entities or props.bars with ${MIN_BARS} to ${MAX_BARS} bars`);
+		problems.push(`bar needs ${MIN_BARS} to ${WIDGET_KINDS.bar.max} entities or props.bars with ${MIN_BARS} to ${MAX_BARS} bars`);
 		return props;
 	}
 	const bars: { label: string; value: number }[] = [];
@@ -211,8 +191,7 @@ function normalizeBars(props: Record<string, unknown>, problems: string[]): Reco
 		bars.push({ label, value: b.value });
 	}
 	if (new Set(bars.map((b) => b.label)).size < bars.length) problems.push("bar: each label must be different");
-	// Anything not said to be real is shown as a simulation, never as fact.
-	const source = props.source === undefined ? "simulated" : (props.source as PlotSeriesKind);
+	const source = provenance(props.source);
 	if (!PLOT_SERIES_KINDS.includes(source)) problems.push(`bar: source must be ${PLOT_SERIES_KINDS.join(", ")}`);
 	const assumptions = trimmed(props.assumptions, 300);
 	if (!assumptions && source !== "actual") problems.push("bar needs props.assumptions unless source is actual: one short line saying what the numbers assume");
@@ -230,9 +209,34 @@ function normalizeCountdown(props: Record<string, unknown>, problems: string[]):
 	return { seconds: Math.round(seconds), endsAt: Date.now() + Math.round(seconds) * 1000 };
 }
 
+/** Live bars read their entities: they only need to be comparable. */
+function checkLiveBars(props: Record<string, unknown>, ids: string[], entities: EntityLookup | undefined, problems: string[]): Record<string, unknown> {
+	if (props.bars !== undefined) problems.push("bar takes entities or props.bars, not both");
+	if (ids.length < MIN_BARS) problems.push(`bar needs at least ${MIN_BARS} entities to compare (use gauge or stat for one)`);
+	const units = new Set(ids.map((id) => entities?.get(id)?.unit ?? ""));
+	if (entities && units.size > 1) problems.push(`bar entities must share one unit, got ${[...units].map((u) => u || "none").join(", ")}`);
+	return props;
+}
+
+function checkCalendar(props: Record<string, unknown>, _ids: string[], _entities: EntityLookup | undefined, problems: string[]): Record<string, unknown> {
+	const { days } = props;
+	if (days !== undefined && (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > CALENDAR_DAYS.max)) {
+		problems.push(`calendar: days must be a whole number from 1 to ${CALENDAR_DAYS.max}`);
+	}
+	return props;
+}
+
+function normalizeNote(props: Record<string, unknown>, _ids: string[], _entities: EntityLookup | undefined, problems: string[]): Record<string, unknown> {
+	if (typeof props.text !== "string" || !props.text.trim()) {
+		problems.push("note needs props.text");
+		return props;
+	}
+	return { ...props, text: props.text.slice(0, 2000) };
+}
+
 export interface EntityLookup {
 	/** The entity's state if it exists and the dashboard may show it. */
-	get(entityId: string): { state: string; unit?: string } | undefined;
+	get(entityId: string): { state: string; unit?: string; device_class?: string } | undefined;
 }
 
 /**
@@ -255,33 +259,12 @@ export function normalizeWidget(input: WidgetInput, entities?: EntityLookup, tak
 		if (!entities) continue;
 		const s = entities.get(id);
 		if (!s) problems.push(`${id}: unknown or not available to the dashboard (use find_entities)`);
-		 else if (spec.numeric && !Number.isFinite(Number(s.state)) && !["unavailable", "unknown"].includes(s.state)) {
+		else if (spec.numeric && !Number.isFinite(Number(s.state)) && !NO_VALUE_STATES.has(s.state)) {
 			problems.push(`${id}: state "${s.state}" is not numeric`);
 		}
 	}
-	let props: Record<string, unknown> = { ...(input.props ?? {}) };
-	if (input.kind === "plot") props = normalizePlot(props, problems);
-	if (input.kind === "bar") {
-		if (!ids.length) props = normalizeBars(props, problems);
-		else {
-			if (props.bars !== undefined) problems.push("bar takes entities or props.bars, not both");
-			if (ids.length < MIN_BARS) problems.push("bar needs at least 2 entities to compare (use gauge or stat for one)");
-			const units = new Set(ids.map((id) => entities?.get(id)?.unit ?? ""));
-			if (entities && units.size > 1) problems.push(`bar entities must share one unit, got ${[...units].map((u) => u || "none").join(", ")}`);
-		}
-	}
-	if (input.kind === "timer") {
-		if (!ids.length) props = normalizeCountdown(props, problems);
-		else if (props.seconds !== undefined) problems.push("timer takes a timer entity or props.seconds, not both");
-	}
-	if (input.kind === "calendar" && props.days !== undefined) {
-		const { days } = props;
-		if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > MAX_CALENDAR_DAYS) problems.push(`calendar: days must be a whole number from 1 to ${MAX_CALENDAR_DAYS}`);
-	}
-	if (input.kind === "note") {
-		if (typeof props.text !== "string" || !props.text.trim()) problems.push("note needs props.text");
-		else props.text = props.text.slice(0, 2000);
-	}
+	const given = { ...(input.props ?? {}) };
+	const props = spec.props ? spec.props(given, ids, entities, problems) : given;
 	if (problems.length) return { problems };
 	let id = input.id?.trim() ? slug(input.id) : slug(input.title ?? `${input.kind}-${ids[0]?.split(".")[1] ?? ""}`);
 	if (!input.id) {

@@ -3,8 +3,6 @@ import { decideTool, type ToolPolicy } from "../mcp/policy.js";
 import { createLogger } from "../util/log.js";
 import { HaWebSocket } from "./websocket.js";
 
-export { HaWebSocket };
-
 const log = createLogger("fastpath");
 
 export interface FastPathResult {

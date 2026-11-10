@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type ConfirmHandler, HomeAgent, type ToolEvent } from "../src/agent/home-agent.js";
+import type { ConfirmHandler, ToolEvent } from "../src/agent/backend.js";
+import { HomeAgent } from "../src/agent/home-agent.js";
 import { assignToolNames, thinkingFilter, trimHistory, wireSchema } from "../src/agent/openai-backend.js";
 import { buildConfig, ConfigError } from "../src/config/load.js";
 import { LocalMcpServer } from "../src/mcp/local-server.js";
@@ -190,6 +191,26 @@ describe("HomeAgent on an OpenAI-compatible endpoint", () => {
 		expect(ha.calls).toEqual([]);
 		expect(result.toolCalls).toEqual([{ name: TURN_OFF, isError: true }]);
 		expect(model.requests[1].body.messages.find((m: any) => m.role === "tool").content).toMatch(/did not confirm/);
+	});
+
+	it("does not run a confirm tool when asking the user fails", async () => {
+		const failures: ConfirmHandler[] = [
+			async () => {
+				throw new Error("panel gone");
+			},
+			() => {
+				throw new Error("no speaker");
+			},
+		];
+		for (const confirm of failures) {
+			const home = await makeAgent({}, { confirm: ["HassTurnOff"] }, confirm);
+			model.requests = [];
+			model.script = [{ calls: [{ name: WIRE_TURN_OFF, args: { name: "kitchen lights" } }] }, { text: "Non ci riesco." }];
+			const result = await home.ask("spegni la cucina");
+			expect(ha.calls).toEqual([]);
+			expect(result.toolCalls).toEqual([{ name: TURN_OFF, isError: true }]);
+			expect(model.requests[1].body.messages.find((m: any) => m.role === "tool").content).toMatch(/confirmation failed/);
+		}
 	});
 
 	it("runs a confirm tool once the user agrees", async () => {

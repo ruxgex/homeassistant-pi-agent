@@ -7,15 +7,17 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HomeAgent } from "../agent/home-agent.js";
 import type { Config } from "../config/schema.js";
-import { WIDGET_SIZES, type WidgetSize } from "../dashboard/schema.js";
+import { CALENDAR_DAYS, WIDGET_SIZES, type WidgetSize } from "../dashboard/types.js";
 import type { DashboardService } from "../dashboard/service.js";
+import type { HaLive } from "../homeassistant/live.js";
 import type { McpManager } from "../mcp/manager.js";
-import { addLogSink, createLogger, getLogLevel, type LogLevel, setLogLevel } from "../util/log.js";
-import { Speaker } from "../voice/audio/devices.js";
-import { decodeWav, encodeWav, toMono16k } from "../voice/audio/wav.js";
+import { CSRF_HEADER, SAVE_NAME_MAX, type Status } from "../protocol.js";
+import { VERSION } from "../util/version.js";
+import { addLogSink, LOG_LEVELS, createLogger, getLogLevel, type LogLevel, setLogLevel } from "../util/log.js";
+import { audioMimeType, decodeWav, encodeWav, SAMPLE_RATE, toMono16k } from "../voice/audio/wav.js";
 import { BusyError, type VoiceEvents, type VoicePipeline } from "../voice/pipeline.js";
 import { cleanForSpeech } from "../voice/tts.js";
-import { AguiRunner, LiveState } from "./agui.js";
+import { AguiRunner, clipToolResult, LiveState, openSse, sse } from "./agui.js";
 import { EventHub } from "./events.js";
 
 const log = createLogger("web");
@@ -23,7 +25,7 @@ const log = createLogger("web");
 const COOKIE = "casa_session";
 const MAX_JSON = 256 * 1024;
 const MAX_AUDIO = 20 * 1024 * 1024;
-const LOG_LEVELS: LogLevel[] = ["debug", "info", "warn", "error"];
+const PANEL_HTML = fileURLToPath(new URL("./panel/index.html", import.meta.url));
 
 export interface WebPanelOptions {
 	config: Config;
@@ -54,6 +56,13 @@ function findAppDir(): string | undefined {
 	return undefined;
 }
 
+function sameSecret(a: string | undefined, b: string): boolean {
+	if (!a) return false;
+	const x = Buffer.from(a);
+	const y = Buffer.from(b);
+	return x.length === y.length && timingSafeEqual(x, y);
+}
+
 class HttpError extends Error {
 	constructor(
 		readonly status: number,
@@ -61,23 +70,6 @@ class HttpError extends Error {
 	) {
 		super(message);
 	}
-}
-
-/** Collects synthesized audio instead of playing it, so the browser can play it. */
-class CaptureSpeaker extends Speaker {
-	readonly chunks: Buffer[] = [];
-	override async play(audio: Buffer): Promise<void> {
-		this.chunks.push(audio);
-	}
-}
-
-function audioType(buf: Buffer): string {
-	const head = buf.toString("ascii", 0, 4);
-	if (head === "RIFF") return "audio/wav";
-	if (head === "OggS") return "audio/ogg";
-	if (head === "fLaC") return "audio/flac";
-	if (head.startsWith("ID3") || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) return "audio/mpeg";
-	return "application/octet-stream";
 }
 
 const SECRET_KEY = /token|apikey|api_key|password|secret|authorization/i;
@@ -94,14 +86,6 @@ export function redactConfig(value: unknown, key = ""): unknown {
 	return value;
 }
 
-function readVersion(): string {
-	try {
-		return JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8")).version ?? "dev";
-	} catch {
-		return "dev";
-	}
-}
-
 /** URLs the panel is reachable at, for the startup log line. */
 export function panelUrls(host: string, port: number): string[] {
 	if (host !== "0.0.0.0" && host !== "::") return [`http://${host.includes(":") ? `[${host}]` : host}:${port}`];
@@ -113,9 +97,9 @@ export function panelUrls(host: string, port: number): string[] {
 }
 
 /**
- * The web control panel: a small HTTP server with a single-page UI, a JSON API and a
- * Server-Sent Events stream of everything the assistant does (state, transcripts, tool calls, logs).
- * No dependencies beyond Node's http module.
+ * Casa's HTTP server: the web app, the classic diagnostics panel, a JSON API, the AG-UI streams
+ * the web app runs on, and a Server-Sent Events stream of everything the assistant does (state,
+ * transcripts, tool calls, logs) for the panel.
  */
 export class WebPanel {
 	readonly hub = new EventHub();
@@ -132,7 +116,6 @@ export class WebPanel {
 	private readonly disposers: (() => void)[] = [];
 	private readonly sessionValue?: string;
 	private readonly startedAt = Date.now();
-	private readonly version = readVersion();
 	private scorePeaks: Record<string, number> = {};
 	private scoresAt = 0;
 
@@ -143,10 +126,7 @@ export class WebPanel {
 		this.pipeline = opts.pipeline;
 		this.dashboard = opts.dashboard;
 		this.live = new LiveState(opts.pipeline, opts.dashboard, this.config.web.weather);
-		this.agui = new AguiRunner(opts.pipeline, () => {
-			this.agent.reset();
-			this.hub.publish("reset", {});
-		});
+		this.agui = new AguiRunner(opts.pipeline, () => this.resetConversation());
 		const token = this.config.web.token;
 		if (token) this.sessionValue = createHmac("sha256", token).update("casa-panel-session").digest("hex");
 		this.wire();
@@ -165,7 +145,7 @@ export class WebPanel {
 		on("transcript", (text) => hub.publish("transcript", { text }));
 		on("utterance", (u) => hub.publish("utterance", u));
 		on("delta", (text) => hub.publish("delta", { text }));
-		on("tool", (e) => hub.publish("tool", { ...e, result: typeof e.result === "string" ? e.result.slice(0, 4000) : e.result }));
+		on("tool", (e) => hub.publish("tool", { ...e, result: typeof e.result === "string" ? clipToolResult(e.result) : e.result }));
 		on("reply", (text, result) =>
 			hub.publish("reply", {
 				text,
@@ -232,18 +212,12 @@ export class WebPanel {
 	private authorized(req: IncomingMessage, url: URL): boolean {
 		const token = this.config.web.token;
 		if (!token || !this.sessionValue) return true;
-		const eq = (a: string | undefined, b: string) => {
-			if (!a) return false;
-			const x = Buffer.from(a);
-			const y = Buffer.from(b);
-			return x.length === y.length && timingSafeEqual(x, y);
-		};
 		const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "");
 		const cookie = (req.headers.cookie ?? "")
 			.split(";")
 			.map((c) => c.trim().split("="))
 			.find(([k]) => k === COOKIE)?.[1];
-		return eq(bearer, token) || eq(url.searchParams.get("token") ?? undefined, token) || eq(cookie, this.sessionValue);
+		return sameSecret(bearer, token) || sameSecret(url.searchParams.get("token") ?? undefined, token) || sameSecret(cookie, this.sessionValue);
 	}
 
 	private async readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
@@ -260,7 +234,18 @@ export class WebPanel {
 	private savesOrThrow() {
 		const saves = this.dashboard?.saves;
 		if (!saves) throw new HttpError(404, "Saving is off (the dashboard is off or has no file)");
-		return saves;
+		return { saves, store: this.dashboard.store };
+	}
+
+	private dashboardOrThrow(): DashboardService {
+		if (!this.dashboard) throw new HttpError(404, "The dashboard is off (web.dashboard)");
+		return this.dashboard;
+	}
+
+	/** Forget the conversation: the agent's and the transcripts the screens show. */
+	private resetConversation(): void {
+		this.agent.reset();
+		this.hub.publish("reset", {});
 	}
 
 	private async readJson(req: IncomingMessage): Promise<Record<string, any>> {
@@ -294,8 +279,8 @@ export class WebPanel {
 		const url = new URL(req.url ?? "/", "http://panel");
 		const method = req.method ?? "GET";
 		try {
-			if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return this.serveApp(res);
-			if (method === "GET" && (url.pathname === "/panel" || url.pathname === "/panel/")) return this.serveUi(res);
+			if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return this.serveHtml(res, this.appDir ? `${this.appDir}index.html` : PANEL_HTML);
+			if (method === "GET" && (url.pathname === "/panel" || url.pathname === "/panel/")) return this.serveHtml(res, PANEL_HTML);
 			if (method === "GET" && url.pathname.startsWith("/assets/")) return this.serveAsset(url.pathname, res);
 			if (method === "GET" && url.pathname === "/favicon.ico") {
 				res.writeHead(204).end();
@@ -304,7 +289,7 @@ export class WebPanel {
 			if (!url.pathname.startsWith("/api/")) throw new HttpError(404, "Not found");
 			if (method === "POST") {
 				// Blocks cross-site form posts: browsers can't add custom headers cross-origin without a CORS preflight.
-				if (req.headers["x-casa"] !== "1") throw new HttpError(403, "Missing X-Casa header");
+				if (req.headers[CSRF_HEADER.name.toLowerCase()] !== CSRF_HEADER.value) throw new HttpError(403, `Missing ${CSRF_HEADER.name} header`);
 			}
 			if (method === "POST" && url.pathname === "/api/login") return await this.login(req, res);
 			if (!this.authorized(req, url)) throw new HttpError(401, "Password required");
@@ -317,16 +302,15 @@ export class WebPanel {
 		}
 	}
 
-	/** The web app; without a build of it (running from source), the classic panel. */
-	private serveApp(res: ServerResponse): void {
-		if (!this.appDir) return this.serveUi(res);
+	/** An HTML page, with headers that keep it fresh and out of frames. */
+	private serveHtml(res: ServerResponse, file: string): void {
 		res.writeHead(200, {
 			"Content-Type": "text/html; charset=utf-8",
 			"Cache-Control": "no-cache",
 			"X-Frame-Options": "DENY",
 			"Referrer-Policy": "no-referrer",
 		});
-		res.end(readFileSync(`${this.appDir}index.html`));
+		res.end(readFileSync(file));
 	}
 
 	private serveAsset(pathname: string, res: ServerResponse): void {
@@ -339,23 +323,10 @@ export class WebPanel {
 		res.end(readFileSync(file));
 	}
 
-	/** The classic control panel (diagnostics: tests, tools, logs, settings). */
-	private serveUi(res: ServerResponse): void {
-		const html = readFileSync(fileURLToPath(new URL("./panel/index.html", import.meta.url)));
-		res.writeHead(200, {
-			"Content-Type": "text/html; charset=utf-8",
-			"Cache-Control": "no-cache",
-			"X-Frame-Options": "DENY",
-			"Referrer-Policy": "no-referrer",
-		});
-		res.end(html);
-	}
-
 	private async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const { token } = await this.readJson(req);
 		if (!this.config.web.token) return this.json(res, 200, { ok: true });
-		const ok = typeof token === "string" && this.authorized({ headers: { authorization: `Bearer ${token}` } } as IncomingMessage, new URL("http://x"));
-		if (!ok) {
+		if (typeof token !== "string" || !sameSecret(token, this.config.web.token)) {
 			await new Promise((r) => setTimeout(r, 600)); // slow down guessing
 			throw new HttpError(401, "Wrong password");
 		}
@@ -370,9 +341,9 @@ export class WebPanel {
 			case "GET /api/status":
 				return this.json(res, 200, this.status());
 			case "GET /api/events":
-				return this.events(req, res);
+				return this.events(res);
 			case "GET /api/live":
-				return this.live.subscribe(req, res);
+				return this.live.subscribe(res);
 			case "POST /api/agui":
 				return this.agui.run(await this.readJson(req), req, res);
 			case "GET /api/ha/history":
@@ -385,16 +356,15 @@ export class WebPanel {
 				return this.callService(req, res);
 			case "POST /api/dashboard/remove": {
 				const { id } = await this.readJson(req);
-				if (!this.dashboard) throw new HttpError(404, "The dashboard is off (web.dashboard)");
-				if (typeof id === "string") this.dashboard.store.remove([id]);
-				else this.dashboard.store.clear();
+				const { store } = this.dashboardOrThrow();
+				if (typeof id === "string") store.remove([id]);
+				else store.clear();
 				return this.json(res, 200, { ok: true });
 			}
 			case "POST /api/dashboard/layout": {
 				// Moving or resizing a widget by hand on the screen.
 				const { id, index, size } = await this.readJson(req);
-				if (!this.dashboard) throw new HttpError(404, "The dashboard is off (web.dashboard)");
-				const store = this.dashboard.store;
+				const { store } = this.dashboardOrThrow();
 				if (typeof id !== "string" || !store.value.widgets.some((w) => w.id === id)) throw new HttpError(404, "No such widget");
 				if (index !== undefined && !Number.isInteger(index)) throw new HttpError(400, "index must be an integer");
 				if (size !== undefined && !WIDGET_SIZES.includes(size)) throw new HttpError(400, `size must be one of ${WIDGET_SIZES.join(", ")}`);
@@ -403,27 +373,28 @@ export class WebPanel {
 				return this.json(res, 200, { ok: true });
 			}
 			case "GET /api/saves":
-				return this.json(res, 200, { saves: this.savesOrThrow().list() });
+				return this.json(res, 200, { saves: this.savesOrThrow().saves.list() });
 			case "POST /api/saves": {
 				const { name, messages } = await this.readJson(req);
-				if (typeof name !== "string" || !name.trim() || name.length > 80) throw new HttpError(400, "name is required (max 80 characters)");
-				const saved = this.savesOrThrow().save(name.trim(), this.dashboard!.store.value, Array.isArray(messages) ? messages : []);
+				if (typeof name !== "string" || !name.trim() || name.length > SAVE_NAME_MAX) throw new HttpError(400, `name is required (max ${SAVE_NAME_MAX} characters)`);
+				const { saves, store } = this.savesOrThrow();
+				const saved = saves.save(name.trim(), store.value, Array.isArray(messages) ? messages : []);
 				return this.json(res, 200, { id: saved.id });
 			}
 			case "POST /api/saves/load": {
 				const { id } = await this.readJson(req);
-				const saved = typeof id === "string" ? this.savesOrThrow().get(id) : undefined;
+				const { saves, store } = this.savesOrThrow();
+				const saved = typeof id === "string" ? saves.get(id) : undefined;
 				if (!saved) throw new HttpError(404, "No such saved session");
-				this.dashboard!.store.replace(saved.dashboard.title, saved.dashboard.widgets, saved.dashboard.subtitle);
+				store.replace(saved.dashboard.title, saved.dashboard.widgets, saved.dashboard.subtitle);
 				// Claude can't resume a chat Casa didn't run, so it starts fresh; the transcript is shown for reference.
-				this.agent.reset();
-				this.hub.publish("reset", {});
+				this.resetConversation();
 				return this.json(res, 200, { name: saved.name, messages: saved.messages });
 			}
 			case "POST /api/saves/delete": {
 				const { id } = await this.readJson(req);
 				if (typeof id !== "string") throw new HttpError(400, "id is required");
-				this.savesOrThrow().remove(id);
+				this.savesOrThrow().saves.remove(id);
 				return this.json(res, 200, { ok: true });
 			}
 			case "GET /api/tools":
@@ -463,7 +434,7 @@ export class WebPanel {
 				const started = Date.now();
 				const text = await p.transcribe(audio);
 				log.info(`STT test: "${text}" (${Date.now() - started} ms)`);
-				return this.json(res, 200, { text, durationSec: audio.length / 16000, ms: Date.now() - started });
+				return this.json(res, 200, { text, durationSec: audio.length / SAMPLE_RATE, ms: Date.now() - started });
 			}
 			case "POST /api/tts":
 				return this.tts(req, res);
@@ -473,8 +444,7 @@ export class WebPanel {
 				return this.json(res, 200, { ok: true });
 			}
 			case "POST /api/agent/reset":
-				this.agent.reset();
-				this.hub.publish("reset", {});
+				this.resetConversation();
 				log.info("Conversation reset from the panel");
 				return this.json(res, 200, { ok: true });
 			case "POST /api/agent/model": {
@@ -499,7 +469,7 @@ export class WebPanel {
 				return this.callTool(req, res);
 			case "POST /api/log-level": {
 				const { level } = await this.readJson(req);
-				if (!LOG_LEVELS.includes(level)) throw new HttpError(400, `level must be one of ${LOG_LEVELS.join(", ")}`);
+				if (!LOG_LEVELS.includes(level as never)) throw new HttpError(400, `level must be one of ${LOG_LEVELS.join(", ")}`);
 				setLogLevel(level);
 				return this.json(res, 200, { level });
 			}
@@ -517,13 +487,11 @@ export class WebPanel {
 
 	// ── Endpoints ────────────────────────────────────────────────────────────
 
-	status() {
+	status(): Status {
 		const voice = this.config.voice;
-		const aliases = this.config.agent.provider === "claude" ? ["haiku", "sonnet", "opus"] : [];
-		const models = [...new Set([this.config.agent.model, ...this.config.agent.fallbackModels, ...aliases])];
 		return {
 			name: this.config.agent.name,
-			version: this.version,
+			version: VERSION,
 			language: this.config.language,
 			startedAt: this.startedAt,
 			state: this.pipeline.currentState,
@@ -536,7 +504,7 @@ export class WebPanel {
 			tts: voice.tts?.provider ?? "none",
 			model: this.agent.model,
 			busy: this.agent.busy,
-			models,
+			models: this.agent.models,
 			tools: this.agent.tools.length,
 			mcp: this.mcp.connections.map((c) => ({ name: c.name, connected: c.connected, tools: c.tools.length, error: c.lastError })),
 			confirmations: this.pipeline.confirmations.pending,
@@ -579,47 +547,52 @@ export class WebPanel {
 		this.hub.publish("tool", { ...event, phase: "start" });
 		try {
 			const { text, isError } = await conn.callTool(tool.remoteName, params);
-			this.hub.publish("tool", { ...event, phase: "end", isError, result: text.slice(0, 4000) });
+			this.hub.publish("tool", { ...event, phase: "end", isError, result: clipToolResult(text) });
 			return this.json(res, 200, { ok: !isError, result: text || "(no output)", ms: Date.now() - started });
 		} catch (err) {
 			const message = (err as Error).message;
-			this.hub.publish("tool", { ...event, phase: "end", isError: true, result: message });
+			this.hub.publish("tool", { ...event, phase: "end", isError: true, result: clipToolResult(message) });
 			return this.json(res, 200, { ok: false, result: message, ms: Date.now() - started });
 		}
 	}
 
-	/** Entities the dashboard shows, which are the only ones the browser may read history of or control. */
-	private shownEntity(id: unknown): string {
+	/**
+	 * Home Assistant for entities the dashboard shows, which are the only ones the browser may read
+	 * history of or control.
+	 */
+	private shown(ids: unknown[]): { live: HaLive; ids: string[] } {
 		const live = this.dashboard?.live;
 		if (!live) throw new HttpError(404, "Home Assistant is not configured");
-		if (typeof id !== "string" || !this.dashboard!.store.entityIds().includes(id)) throw new HttpError(403, "That entity is not on the dashboard");
-		return id;
+		const onScreen = new Set(this.dashboard?.store.entityIds());
+		for (const id of ids) if (typeof id !== "string" || !onScreen.has(id)) throw new HttpError(403, "That entity is not on the dashboard");
+		return { live, ids: ids as string[] };
 	}
 
 	private async history(url: URL) {
-		const ids = (url.searchParams.get("entities") ?? "").split(",").filter(Boolean).map((id) => this.shownEntity(id));
+		const { live, ids } = this.shown((url.searchParams.get("entities") ?? "").split(",").filter(Boolean));
 		const hours = Math.min(Math.max(Number(url.searchParams.get("hours")) || 24, 1), 24 * 7);
-		return { hours, series: await this.dashboard!.live!.history(ids, hours) };
+		return { hours, series: await live.history(ids, hours) };
 	}
 
 	private async calendar(url: URL) {
-		const ids = (url.searchParams.get("entities") ?? "").split(",").filter(Boolean).map((id) => this.shownEntity(id));
-		const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 31);
-		return { days, ...(await this.dashboard!.live!.calendarEvents(ids, days)) };
+		const { live, ids } = this.shown((url.searchParams.get("entities") ?? "").split(",").filter(Boolean));
+		const days = Math.min(Math.max(Number(url.searchParams.get("days")) || CALENDAR_DAYS.default, 1), CALENDAR_DAYS.max);
+		return { days, ...(await live.calendarEvents(ids, days)) };
 	}
 
 	private async todo(url: URL) {
-		const id = this.shownEntity(url.searchParams.get("entity"));
-		return { items: await this.dashboard!.live!.todoItems(id) };
+		const { live, ids } = this.shown([url.searchParams.get("entity")]);
+		return { items: await live.todoItems(ids[0]) };
 	}
 
 	/** A tap on a dashboard control: one service call on one shown entity, from a fixed allow-list. */
 	private async callService(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const { entity_id, service, data } = await this.readJson(req);
-		const id = this.shownEntity(entity_id);
+		const { live, ids } = this.shown([entity_id]);
+		const id = ids[0];
 		if (typeof service !== "string") throw new HttpError(400, "service is required");
 		try {
-			await this.dashboard!.live!.callService(id, service, data && typeof data === "object" ? data : {});
+			await live.callService(id, service, data && typeof data === "object" ? data : {});
 		} catch (err) {
 			throw new HttpError(400, (err as Error).message);
 		}
@@ -635,33 +608,18 @@ export class WebPanel {
 			await this.pipeline.speak(text);
 			return this.json(res, 200, { played: "device", ms: Date.now() - started });
 		}
-		const capture = new CaptureSpeaker();
-		await this.pipeline.tts.speak(cleanForSpeech(text), capture);
+		const audio = await this.pipeline.synthesize(text);
 		const ms = Date.now() - started;
-		if (!capture.chunks.length) {
-			// `command` TTS plays by itself on the device; `none` produces nothing.
-			return this.json(res, 200, { played: this.config.voice.tts?.provider === "command" ? "device" : "none", ms });
-		}
-		const audio = Buffer.concat(capture.chunks);
+		if (!audio) return this.json(res, 200, { played: this.pipeline.tts.playsItself ? "device" : "none", ms });
 		log.info(`TTS test: ${audio.length} bytes in ${ms} ms`);
-		res.writeHead(200, { "Content-Type": audioType(audio), "Cache-Control": "no-store", "X-Casa-Ms": String(ms) });
+		res.writeHead(200, { "Content-Type": audioMimeType(audio), "Cache-Control": "no-store", "X-Casa-Ms": String(ms) });
 		res.end(audio);
 	}
 
-	private events(req: IncomingMessage, res: ServerResponse): void {
-		res.writeHead(200, {
-			"Content-Type": "text/event-stream; charset=utf-8",
-			"Cache-Control": "no-store",
-			Connection: "keep-alive",
-			"X-Accel-Buffering": "no",
-		});
-		const send = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
-		send({ type: "hello", id: 0, time: Date.now(), status: this.status(), history: this.hub.recent() });
-		const unsubscribe = this.hub.subscribe(send);
-		const ping = setInterval(() => res.write(": ping\n\n"), 20000);
-		req.on("close", () => {
-			clearInterval(ping);
-			unsubscribe();
-		});
+	private events(res: ServerResponse): void {
+		openSse(res);
+		res.write(sse({ type: "hello", id: 0, time: Date.now(), status: this.status(), history: this.hub.recent() }));
+		const unsubscribe = this.hub.subscribe((event) => res.write(sse(event)));
+		res.on("close", unsubscribe);
 	}
 }

@@ -1,9 +1,9 @@
 import type { ListenConfig } from "../config/schema.js";
-import { rms } from "./audio/wav.js";
+import { rms, SAMPLE_RATE } from "./audio/wav.js";
 
-const SAMPLE_RATE = 16000;
-const FRAME = 480; // 30 ms
-const PREROLL_FRAMES = 10; // 300 ms of audio kept before speech onset
+const FRAME = SAMPLE_RATE * 0.03;
+/** Frames kept from before speech starts. */
+const PREROLL_FRAMES = 10;
 
 /** Tracks ambient loudness so the speech threshold adapts to the room. */
 export class NoiseFloor {
@@ -74,7 +74,7 @@ export class UtteranceRecorder {
 			this.preroll.push(frame);
 			if (this.preroll.length > PREROLL_FRAMES) this.preroll.shift();
 			this.speechFrames = loud ? this.speechFrames + 1 : 0;
-			// Require ~90 ms of consecutive energy to count as speech onset (ignores clicks).
+			// Several loud frames in a row, so a click doesn't count as speech.
 			if (this.speechFrames >= 3) {
 				this.started = true;
 				this.frames.push(...this.preroll);

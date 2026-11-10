@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { type AnyTextAdapter, chat, maxIterations, type ModelMessage } from "@tanstack/ai";
 import { openaiCompatible } from "@tanstack/ai-openai/compatible";
-import { claudeToolName, sanitizeName } from "../mcp/policy.js";
+import { sanitizeName } from "../mcp/policy.js";
 import { openAiApiKey } from "../util/api-key.js";
 import { createLogger } from "../util/log.js";
-import type { AgentBackend, AskOptions, BackendHost, TurnOutcome } from "./backend.js";
+import { stripHomeState } from "./prompt.js";
+import { type AgentBackend, type AskOptions, type BackendHost, guardTurn, ownTools, maxTurnsError, type TurnOutcome, TurnTools } from "./backend.js";
 
 const log = createLogger("agent");
 
@@ -12,7 +13,6 @@ const log = createLogger("agent");
 const MAX_TOOL_NAME = 64;
 /** A voice conversation is short; this only bounds a very long one. */
 const MAX_HISTORY_MESSAGES = 60;
-const HOME_STATE = /<home_state>[\s\S]*?<\/home_state>\s*/g;
 /** Thinking inside the text, up to the last closing tag: models sometimes leave out the opening one. */
 const THINKING = /^[\s\S]*<\/think>\s*/;
 /** Thinking that never ended, e.g. the model ran out of tokens: there is no reply in it. */
@@ -69,7 +69,7 @@ export function trimHistory(history: readonly ModelMessage[]): ModelMessage[] {
 	while (start > 0 && history[start].role !== "user") start--;
 	const kept = history.slice(start);
 	const newestUser = kept.findLastIndex((m) => m.role === "user");
-	return kept.map((m, i) => (i < newestUser && m.role === "user" && typeof m.content === "string" ? { ...m, content: m.content.replace(HOME_STATE, "") } : m));
+	return kept.map((m, i) => (i < newestUser && m.role === "user" && typeof m.content === "string" ? { ...m, content: stripHomeState(m.content) } : m));
 }
 
 /**
@@ -106,6 +106,7 @@ export function thinkingFilter(): (delta: string) => string {
  */
 export class OpenAiBackend implements AgentBackend {
 	readonly label: string;
+	readonly aliases = [];
 	private modelOverride?: string;
 	private history: ModelMessage[] = [];
 	private current?: AbortController;
@@ -131,12 +132,6 @@ export class OpenAiBackend implements AgentBackend {
 	setModel(model: string): void {
 		this.modelOverride = model;
 	}
-
-	toolsChanged(): void {}
-
-	async warmUp(): Promise<void> {}
-
-	async prepare(): Promise<void> {}
 
 	reset(): void {
 		this.history = [];
@@ -168,12 +163,7 @@ export class OpenAiBackend implements AgentBackend {
 		const ctrl = new AbortController();
 		this.current = ctrl;
 		this.abortReason = undefined;
-		const onAbort = () => this.stop("aborted");
-		opts.signal?.addEventListener("abort", onAbort, { once: true });
-		const timer = setTimeout(() => {
-			log.warn(`Request timed out after ${agentCfg.requestTimeoutSec}s`);
-			this.stop(`timed out after ${agentCfg.requestTimeoutSec}s`);
-		}, agentCfg.requestTimeoutSec * 1000);
+		const unguard = guardTurn(agentCfg, opts.signal, (reason) => this.stop(reason));
 		const conversation = this.conversation;
 		try {
 			const models = [this.model, ...agentCfg.fallbackModels.filter((m) => m !== this.model)];
@@ -193,8 +183,7 @@ export class OpenAiBackend implements AgentBackend {
 			if (!result.error && conversation === this.conversation) this.history = trimHistory([...this.history, { role: "user", content: message }, ...added]);
 			return result;
 		} finally {
-			clearTimeout(timer);
-			opts.signal?.removeEventListener("abort", onAbort);
+			unguard();
 			this.current = undefined;
 		}
 	}
@@ -207,15 +196,13 @@ export class OpenAiBackend implements AgentBackend {
 		ctrl: AbortController,
 	): Promise<TurnOutcome & { added: ModelMessage[]; output: boolean }> {
 		const agentCfg = this.host.config.agent;
-		const labels = this.host.toolLabels();
 		const tools = this.tools(ctrl.signal);
 		const fullNames = new Map(tools.map((t) => [t.name, t.fullName]));
 		this.schemas = new Map(tools.map((t) => [t.name, wireSchema(t.inputSchema)]));
 
 		const added: ModelMessage[] = [];
-		const toolCalls: TurnOutcome["toolCalls"] = [];
+		const turnTools = new TurnTools(opts, this.host.toolLabels());
 		const names = new Map<string, string>();
-		const calls = new Map<string, { name: string; input: unknown }>();
 		let assistant: { text: string; calls: NonNullable<ModelMessage["toolCalls"]> } = { text: "", calls: [] };
 		let reply = "";
 		let visible = thinkingFilter();
@@ -261,23 +248,15 @@ export class OpenAiBackend implements AgentBackend {
 						output = true;
 						reply = "";
 						const wireName = names.get(e.toolCallId) ?? String(e.toolCallName);
-						const name = fullNames.get(wireName) ?? wireName;
-						calls.set(e.toolCallId, { name, input: e.input });
 						assistant.calls.push({ id: e.toolCallId, type: "function", function: { name: wireName, arguments: JSON.stringify(e.input ?? {}) } });
-						log.debug(`→ ${name} ${JSON.stringify(e.input)}`);
-						opts.onTool?.({ phase: "start", id: e.toolCallId, toolName: name, label: labels.get(name) ?? name, args: e.input });
+						turnTools.start(e.toolCallId, fullNames.get(wireName) ?? wireName, e.input);
 						break;
 					}
 					case "TOOL_CALL_RESULT": {
 						flush();
-						const call = calls.get(e.toolCallId);
 						const content = String(e.content ?? "");
 						added.push({ role: "tool", toolCallId: e.toolCallId, content });
-						if (!call) break;
-						const isError = this.failed.delete(e.toolCallId);
-						log.debug(`← ${call.name}${isError ? " (error)" : ""} ${content.slice(0, 300)}`);
-						toolCalls.push({ name: call.name, isError });
-						opts.onTool?.({ phase: "end", id: e.toolCallId, toolName: call.name, label: labels.get(call.name) ?? call.name, args: call.input, isError, result: content });
+						turnTools.end(e.toolCallId, content, this.failed.delete(e.toolCallId));
 						break;
 					}
 					case "RUN_ERROR":
@@ -292,7 +271,8 @@ export class OpenAiBackend implements AgentBackend {
 		if (ctrl.signal.aborted) error = this.abortReason ?? "aborted";
 
 		const text = reply.replace(THINKING, "").replace(UNFINISHED_THINKING, "").trim();
-		if (!error && !text) error = toolCalls.length ? `Stopped after ${agentCfg.maxTurns} turns (agent.maxTurns)` : "The model returned an empty reply";
+		const toolCalls = turnTools.calls;
+		if (!error && !text) error = toolCalls.length ? maxTurnsError(agentCfg) : "The model returned an empty reply";
 		return { text: error ? "" : text, model, toolCalls, error, added, output };
 	}
 
@@ -342,49 +322,45 @@ export class OpenAiBackend implements AgentBackend {
 
 	/** Allowed and `confirm` tools only, so denied ones don't exist as far as the model can tell. */
 	private tools(signal: AbortSignal): BackendTool[] {
-		const out: (Omit<BackendTool, "name"> & { server: string; tool: string })[] = [];
+		type Source = Omit<BackendTool, "name" | "execute"> & { server: string; tool: string; call: (args: Record<string, unknown>) => Promise<{ text: string; isError?: boolean }> };
+		const sources: Source[] = [];
 		for (const tool of this.host.mcp?.getTools() ?? []) {
-			out.push({
+			sources.push({
 				server: tool.server,
 				tool: tool.remoteName,
 				fullName: tool.name,
 				description: tool.description,
 				inputSchema: tool.inputSchema,
-				execute: async (args, ctx) => {
-					if (tool.decision === "confirm" && !(await this.host.confirm({ toolName: tool.name, label: tool.label, server: tool.server, args }))) {
-						log.info(`User declined ${tool.name}`);
-						return this.fail(ctx, "The user did not confirm this action, so it was not performed. Do not retry it.");
-					}
+				call: async (args) => {
 					const conn = this.host.mcp?.connection(tool.server);
-					if (!conn) return this.fail(ctx, `Server ${tool.server} is not connected`);
-					try {
-						const res = await conn.callTool(tool.remoteName, args, signal);
-						return res.isError ? this.fail(ctx, res.text || "The tool failed") : res.text;
-					} catch (err) {
-						return this.fail(ctx, (err as Error).message);
-					}
+					if (!conn) throw new Error(`Server ${tool.server} is not connected`);
+					return conn.callTool(tool.remoteName, args, signal);
 				},
 			});
 		}
-		for (const { server } of this.host.localServers) {
-			for (const def of server.definitions) {
-				out.push({
-					server: server.name,
-					tool: def.name,
-					fullName: claudeToolName(server.name, def.name),
-					description: def.description,
-					inputSchema: def.inputSchema as Record<string, unknown>,
-					execute: async (args, ctx) => {
-						try {
-							const res = await def.run(args);
-							return res.isError ? this.fail(ctx, res.text) : res.text;
-						} catch (err) {
-							return this.fail(ctx, (err as Error).message);
-						}
-					},
-				});
-			}
+		for (const { server, def, fullName } of ownTools(this.host.localServers)) {
+			sources.push({
+				server: server.name,
+				tool: def.name,
+				fullName,
+				description: def.description,
+				inputSchema: def.inputSchema as Record<string, unknown>,
+				call: async (args) => def.run(args),
+			});
 		}
+		const out = sources.map(({ call, ...t }) => ({
+			...t,
+			execute: async (args: Record<string, unknown>, ctx?: { toolCallId?: string }) => {
+				const refusal = await this.host.mayRun(t.fullName, args);
+				if (refusal) return this.fail(ctx, refusal);
+				try {
+					const res = await call(args);
+					return res.isError ? this.fail(ctx, res.text || "The tool failed") : res.text;
+				} catch (err) {
+					return this.fail(ctx, (err as Error).message);
+				}
+			},
+		}));
 		const names = assignToolNames(out);
 		return out
 			.map(({ server: _server, tool: _tool, ...t }, i) => ({ ...t, name: names[i] }))

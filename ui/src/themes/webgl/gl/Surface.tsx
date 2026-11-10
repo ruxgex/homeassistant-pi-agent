@@ -299,7 +299,6 @@ export function Surface({
 					s.eased[name] = cur === undefined ? value : cur + (value - cur) * ease;
 					setUniform(program, name, s.eased[name]);
 				} else if (Array.isArray(value)) {
-					// vec2..vec4 ease component-wise.
 					const cur = (s.easedVec[name] ??= [...value]);
 					for (let i = 0; i < value.length; i++) cur[i] += (value[i] - cur[i]) * ease;
 					setUniform(program, name, cur);

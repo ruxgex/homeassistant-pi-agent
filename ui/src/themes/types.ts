@@ -6,8 +6,9 @@
  * from the base theme, so a new panel can never break an older theme.
  */
 import type { ComponentType, HTMLAttributes, ReactNode } from "react";
+import type { VoiceState } from "../../../src/protocol";
 
-export type Mood = "idle" | "listening" | "thinking" | "speaking";
+export type Mood = VoiceState;
 
 export interface PanelProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
 	/** The colour someone asked for ("#rrggbb"). Themes are free to ignore it. */
@@ -89,7 +90,7 @@ export interface ThemePack {
 	/** Always mounted while the theme is active (a custom cursor, say). */
 	Overlay?: ComponentType;
 	/** Replaces the backdrop in the component library, with the theme's own controls. */
-	Lab?: ComponentType<{ mood: Mood }>;
+	Lab?: ComponentType<{ mood: Mood; onWeather?: (condition: string) => void }>;
 	/** Named parts, listed in the component library. */
 	library?: readonly { name: string; about: string }[];
 	/** One technical line for the menu and the component library. */

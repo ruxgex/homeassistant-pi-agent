@@ -1,49 +1,13 @@
 import type { HomeAssistantConfig, SttConfig } from "../config/schema.js";
 import { openAiApiKey } from "../util/api-key.js";
-import { encodeWav } from "./audio/wav.js";
+import { ensureOk } from "../util/http.js";
+import { encodeWav, pcmBytes, SAMPLE_RATE } from "./audio/wav.js";
+import { HomeAssistantLanguage, primaryLanguage } from "./language.js";
 import { AUDIO_FORMAT, WyomingClient } from "./wyoming/client.js";
 
-/** Transcribes a finished utterance (16 kHz mono int16). */
+/** Transcribes a finished utterance (mono int16 at SAMPLE_RATE). */
 export interface SpeechToText {
 	transcribe(audio: Int16Array, signal?: AbortSignal): Promise<string>;
-}
-
-/** `it-IT` → `it`; most Whisper-style engines want ISO 639-1. */
-export const primaryLanguage = (lang: string) => lang.split(/[-_]/)[0].toLowerCase();
-
-/** `it` → `it-IT`: Home Assistant Cloud only accepts regional codes. Codes that already name a region pass through. */
-export function regionalLanguage(lang: string): string {
-	if (!/^[a-z]{2,3}$/i.test(lang)) return lang;
-	const { language, region } = new Intl.Locale(lang).maximize();
-	return region ? `${language}-${region}` : lang;
-}
-
-/**
- * Sends a request in the language Home Assistant's engine accepts. Engines match the code exactly
- * and disagree on the form: Cloud wants `it-IT`, Wyoming's faster-whisper wants `it`. So this tries
- * the configured code, then the regional one if that is refused, and remembers what worked.
- */
-export class HomeAssistantLanguage {
-	constructor(private language: string) {}
-
-	async send(request: (language: string) => Promise<Response>): Promise<Response> {
-		const res = await request(this.language);
-		const regional = regionalLanguage(this.language);
-		if (![400, 415].includes(res.status) || regional === this.language) return res;
-		await res.body?.cancel();
-		const retry = await request(regional);
-		if (retry.ok) this.language = regional;
-		return retry;
-	}
-}
-
-function pcmBuffer(audio: Int16Array): Buffer {
-	return Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength);
-}
-
-async function ensureOk(res: Response, what: string): Promise<Response> {
-	if (!res.ok) throw new Error(`${what} failed: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
-	return res;
 }
 
 /** OpenAI-compatible `/audio/transcriptions` (OpenAI, Groq, speaches/faster-whisper-server, LocalAI, ...). */
@@ -61,7 +25,7 @@ export class OpenAiStt implements SpeechToText {
 		form.append("response_format", "json");
 		if (this.cfg.prompt) form.append("prompt", this.cfg.prompt);
 		const apiKey = openAiApiKey(this.cfg.baseUrl, this.cfg.apiKey);
-		const res = await fetch(`${this.cfg.baseUrl.replace(/\/+$/, "")}/audio/transcriptions`, {
+		const res = await fetch(`${this.cfg.baseUrl}/audio/transcriptions`, {
 			method: "POST",
 			headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
 			body: form,
@@ -85,7 +49,7 @@ export class WyomingStt implements SpeechToText {
 		try {
 			client.send("transcribe", { language: primaryLanguage(this.language) });
 			client.send("audio-start", { ...AUDIO_FORMAT });
-			const pcm = pcmBuffer(audio);
+			const pcm = pcmBytes(audio);
 			const chunk = 2048 * 2;
 			for (let i = 0; i < pcm.length; i += chunk) client.send("audio-chunk", { ...AUDIO_FORMAT }, pcm.subarray(i, i + chunk));
 			client.send("audio-stop");
@@ -115,11 +79,11 @@ export class HomeAssistantStt implements SpeechToText {
 				method: "POST",
 				headers: {
 					Authorization: `Bearer ${this.ha.token}`,
-					"X-Speech-Content": `format=wav; codec=pcm; sample_rate=16000; bit_rate=16; channel=1; language=${language}`,
+					"X-Speech-Content": `format=wav; codec=pcm; sample_rate=${SAMPLE_RATE}; bit_rate=16; channel=1; language=${language}`,
 					"Content-Type": "application/octet-stream",
 				},
 				// HA's pipeline feeds STT providers raw PCM; the header above describes it.
-				body: new Uint8Array(pcmBuffer(audio)),
+				body: new Uint8Array(pcmBytes(audio)),
 				signal,
 			}),
 		);

@@ -4,7 +4,8 @@
  * behind everything and the weather on every card's glass.
  */
 import { useEffect, useMemo, useState } from "react";
-import { type Ambient, useLive } from "../../live";
+import type { Ambient } from "../../../../src/protocol";
+import { useHomeState } from "../../home";
 import { type SkyParams, skyFor } from "./components";
 import { type Environment, environment, type Season, SEASONS } from "./gl/sky";
 
@@ -83,7 +84,7 @@ export function skyFromWeather(condition: string | undefined, env: Environment, 
 
 /** The sky for the whole app, or undefined before Home Assistant reports any weather. */
 export function useAmbientSky(): { ambient?: Ambient; sky?: SkyParams; env: Environment } {
-	const ambient = useLive((s) => s.snapshot?.ambient ?? undefined);
+	const ambient = useHomeState((s) => s?.ambient ?? undefined);
 	const date = useSkyClock();
 	const env = useEnvironment(ambient, date);
 	// Home Assistant's sun.sun knows best, unless the query moved the clock.

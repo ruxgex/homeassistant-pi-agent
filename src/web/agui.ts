@@ -1,28 +1,40 @@
 import { randomUUID } from "node:crypto";
+import type { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type AGUIEvent, contentToText, EventType, type RunAgentInput } from "@ag-ui/core";
-import type { ToolEvent } from "../agent/home-agent.js";
+import type { ToolEvent } from "../agent/backend.js";
 import type { DashboardService } from "../dashboard/service.js";
-import type { EntityState } from "../homeassistant/live.js";
+import { emptyDashboard } from "../dashboard/types.js";
+import { type EntityState, NO_VALUE_STATES } from "../homeassistant/types.js";
+import { type Ambient, type CustomEvents, type LiveSnapshot, TOOL_ERROR_PREFIX } from "../protocol.js";
 import { applyPatch, type PatchOp, pointer } from "../util/json-patch.js";
 import { createLogger } from "../util/log.js";
 import { BusyError, type VoicePipeline } from "../voice/pipeline.js";
 
 const log = createLogger("agui");
 
-/** Server-Sent Events framing of one AG-UI event. */
+/** Server-Sent Events framing of one event. */
 export function sse(event: AGUIEvent | Record<string, unknown>): string {
 	return `data: ${JSON.stringify(event)}\n\n`;
 }
 
-export function openSse(res: ServerResponse): void {
+/** Start an event stream on `res`, kept open with pings until the client goes. */
+export function openSse(res: ServerResponse, onClose?: () => void): void {
 	res.writeHead(200, {
 		"Content-Type": "text/event-stream; charset=utf-8",
 		"Cache-Control": "no-store",
 		Connection: "keep-alive",
 		"X-Accel-Buffering": "no",
 	});
+	const ping = setInterval(() => res.write(": ping\n\n"), 20000);
+	res.on("close", () => {
+		clearInterval(ping);
+		onClose?.();
+	});
 }
+
+/** Tool output as far as the screens show it. */
+export const clipToolResult = (text: string) => text.slice(0, 4000);
 
 /** Text of the last user message of an AG-UI run input (TanStack AI sends the whole thread). */
 export function lastUserText(input: Partial<RunAgentInput>): string {
@@ -99,7 +111,7 @@ export class AguiRunner {
 				const key = e.id ?? e.toolName;
 				const toolCallId = toolIds.get(key) ?? randomUUID();
 				toolIds.delete(key);
-				const content = (e.isError ? `Error: ${e.result ?? ""}` : (e.result ?? "")).slice(0, 4000);
+				const content = clipToolResult(e.isError ? `${TOOL_ERROR_PREFIX}${e.result ?? ""}` : (e.result ?? ""));
 				send({ type: EventType.TOOL_CALL_RESULT, messageId: randomUUID(), toolCallId, content, role: "tool" } as AGUIEvent);
 			}
 		};
@@ -142,48 +154,9 @@ export class AguiRunner {
 	}
 }
 
-/**
- * The weather outside, reduced to what the web app needs to set its atmosphere: the whole
- * screen (backdrop and every card) shows it, not just a weather widget.
- */
-export interface Ambient {
-	/** Home Assistant weather condition (sunny, rainy, …); absent when only the sun is known. */
-	condition?: string;
-	/** Whether the sun is up (sun.sun); absent when unknown, and the browser uses its clock. */
-	day?: boolean;
-	temperature?: number;
-	temperatureUnit?: string;
-	humidity?: number;
-	windSpeed?: number;
-	windSpeedUnit?: string;
-	/** Degrees the wind blows from. */
-	windBearing?: number;
-	/** Cloud cover in percent, when the weather integration reports it. */
-	cloudCoverage?: number;
-	/**
-	 * The home's location (Home Assistant's config) to 0.1°, about 10 km: enough for the sky to
-	 * place the sun and moon and know the season, no more.
-	 */
-	latitude?: number;
-	longitude?: number;
-	/** The sun's position from sun.sun, sent only when the location is unknown. */
-	sunElevation?: number;
-	sunAzimuth?: number;
-}
-
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 const tenth = (v: number | undefined) => (v === undefined ? undefined : Math.round(v * 10) / 10);
-
-/** The state every screen shares, kept in sync with AG-UI `STATE_SNAPSHOT` / `STATE_DELTA`. */
-export interface LiveSnapshot {
-	dashboard: DashboardService["store"]["value"];
-	entities: Record<string, EntityState>;
-	ambient: Ambient | null;
-	voice: { state: string; muted: boolean };
-	confirmations: unknown[];
-	ha: { configured: boolean; connected: boolean; error?: string };
-}
 
 /**
  * The shared-state stream (`GET /api/live`): a `STATE_SNAPSHOT` on connect, then `STATE_DELTA`
@@ -195,7 +168,6 @@ export class LiveState {
 	private snapshot: LiveSnapshot;
 	private readonly clients = new Set<ServerResponse>();
 	private readonly disposers: (() => void)[] = [];
-	private levelAt = 0;
 
 	constructor(
 		private readonly pipeline: VoicePipeline,
@@ -204,7 +176,7 @@ export class LiveState {
 		private readonly weather = "auto",
 	) {
 		this.snapshot = {
-			dashboard: dashboard?.store.value ?? { title: "", widgets: [], updatedAt: 0 },
+			dashboard: dashboard?.store.value ?? emptyDashboard(),
 			entities: {},
 			ambient: null,
 			voice: { state: pipeline.currentState, muted: pipeline.isMuted },
@@ -220,45 +192,39 @@ export class LiveState {
 		return this.snapshot;
 	}
 
-	get clientCount(): number {
-		return this.clients.size;
-	}
-
 	private wire(): void {
 		const p = this.pipeline;
-		const on = <A extends unknown[]>(target: { on(e: string, f: (...a: A) => void): unknown; off(e: string, f: (...a: A) => void): unknown }, event: string, fn: (...a: A) => void) => {
-			target.on(event, fn);
-			this.disposers.push(() => target.off(event, fn));
+		const on = <T extends Record<keyof T, any[]>, K extends keyof T & string>(target: EventEmitter<T>, event: K, fn: (...a: T[K]) => void) => {
+			const emitter = target as unknown as NodeJS.EventEmitter;
+			emitter.on(event, fn as (...a: unknown[]) => void);
+			this.disposers.push(() => emitter.off(event, fn as (...a: unknown[]) => void));
 		};
-		on(p as never, "state", (state: string) => this.patch([{ op: "replace", path: "/voice/state", value: state }]));
-		on(p as never, "muted", (muted: boolean) => this.patch([{ op: "replace", path: "/voice/muted", value: muted }]));
-		on(p as never, "level", (level: number) => {
-			const now = Date.now();
-			if (!this.clients.size || now - this.levelAt < 90) return;
-			this.levelAt = now;
-			this.custom("casa.level", { level });
+		on(p, "state", (state) => this.patch([{ op: "replace", path: "/voice/state", value: state }]));
+		on(p, "muted", (muted) => this.patch([{ op: "replace", path: "/voice/muted", value: muted }]));
+		on(p, "level", (level) => {
+			if (this.clients.size) this.custom("casa.level", { level });
 		});
-		on(p as never, "request", (r: { text: string; source: string }) => this.custom("casa.request", r));
-		on(p as never, "transcript", (text: string) => this.custom("casa.transcript", { text }));
-		on(p as never, "reply", (text: string) => this.custom("casa.reply", { text }));
+		on(p, "request", (r) => this.custom("casa.request", r));
+		on(p, "transcript", (text) => this.custom("casa.transcript", { text }));
+		on(p, "reply", (text) => this.custom("casa.reply", { text }));
 		const broker = p.confirmations;
 		const syncConfirms = () => this.patch([{ op: "replace", path: "/confirmations", value: broker.pending }]);
-		on(broker as never, "request", syncConfirms);
-		on(broker as never, "resolved", syncConfirms);
+		on(broker, "request", syncConfirms);
+		on(broker, "resolved", syncConfirms);
 
 		const d = this.dashboard;
 		if (!d) return;
-		on(d.store as never, "change", (dashboard: LiveSnapshot["dashboard"]) => {
+		on(d.store, "change", (dashboard) => {
 			this.patch([{ op: "replace", path: "/dashboard", value: dashboard }, ...this.entityOps()]);
 		});
 		const live = d.live;
 		if (!live) return;
 		const shown = () => new Set(d.store.entityIds());
-		on(live as never, "state", (id: string, state: EntityState | undefined) => {
+		on(live, "state", (id, state) => {
 			if (!shown().has(id)) return;
 			this.patch([state ? { op: "add", path: pointer("entities", id), value: state } : { op: "remove", path: pointer("entities", id) }]);
 		});
-		on(live as never, "change", (id: string) => {
+		on(live, "change", (id) => {
 			if (id === "sun.sun" || id === this.weatherId()) this.patch(this.ambientOps());
 		});
 		const syncHa = () => {
@@ -268,8 +234,8 @@ export class LiveState {
 				...this.ambientOps(),
 			]);
 		};
-		on(live as never, "ready", syncHa);
-		on(live as never, "disconnected", syncHa);
+		on(live, "ready", syncHa);
+		on(live, "disconnected", syncHa);
 	}
 
 	/** Patches that bring `entities` in line with the widgets on the dashboard. */
@@ -297,7 +263,7 @@ export class LiveState {
 		const id = this.weatherId();
 		const w = id ? live.peek(id) : undefined;
 		const sun = live.peek("sun.sun");
-		const known = (s?: EntityState) => s && !["unavailable", "unknown"].includes(s.state);
+		const known = (s?: EntityState) => s && !NO_VALUE_STATES.has(s.state);
 		const loc = live.location;
 		if (!known(w) && !known(sun) && !loc) return null;
 		const a = known(w) ? w!.attributes : {};
@@ -338,7 +304,7 @@ export class LiveState {
 		this.broadcast({ type: EventType.STATE_DELTA, delta: ops } as AGUIEvent);
 	}
 
-	custom(name: string, value: unknown): void {
+	private custom<K extends keyof CustomEvents>(name: K, value: CustomEvents[K]): void {
 		this.broadcast({ type: EventType.CUSTOM, name, value } as AGUIEvent);
 	}
 
@@ -348,18 +314,12 @@ export class LiveState {
 		for (const res of this.clients) res.write(frame);
 	}
 
-	/** Serve one `GET /api/live` subscriber. */
-	subscribe(req: IncomingMessage, res: ServerResponse): void {
-		openSse(res);
+	subscribe(res: ServerResponse): void {
+		openSse(res, () => this.clients.delete(res));
 		this.refreshEntities();
 		this.snapshot = { ...this.snapshot, ambient: this.computeAmbient() };
 		res.write(sse({ type: EventType.STATE_SNAPSHOT, snapshot: this.snapshot, timestamp: Date.now() } as AGUIEvent));
 		this.clients.add(res);
-		const ping = setInterval(() => res.write(": ping\n\n"), 20000);
-		res.on("close", () => {
-			clearInterval(ping);
-			this.clients.delete(res);
-		});
 	}
 
 	close(): void {

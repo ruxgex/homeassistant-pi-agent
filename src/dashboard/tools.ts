@@ -2,7 +2,8 @@ import { type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { HaLive } from "../homeassistant/live.js";
 import type { LocalTool } from "../mcp/local-server.js";
-import { catalogText, MAX_WIDGETS, normalizeWidget, type Widget, type WidgetInput, WidgetSchema } from "./schema.js";
+import { catalogText, normalizeWidget, type WidgetInput, WidgetSchema } from "./schema.js";
+import { MAX_WIDGETS, type Widget } from "./types.js";
 import type { DashboardStore } from "./store.js";
 
 /** MCP server name, so Claude Code sees mcp__casa_ui__show_dashboard etc. */
@@ -95,7 +96,7 @@ export function dashboardTools(store: DashboardStore, live?: HaLive): LocalTool[
 			run: async (args) => {
 				const a = check<{ query?: string; domain?: string; area?: string; limit?: number }>(FindSchema, args);
 				if (!live) return { text: "Home Assistant is not configured, so only note widgets are possible.", isError: true };
-				await live.start().catch(() => {});
+				await live.start();
 				if (!live.connected) return { text: `Home Assistant is not reachable right now (${live.lastError ?? "connecting"}).`, isError: true };
 				if (!a.query && !a.domain && !a.area) {
 					return { text: `Areas: ${live.areaNames().join(", ") || "(none)"}\nSearch with query, domain or area to list entities.` };
@@ -111,7 +112,7 @@ export function dashboardTools(store: DashboardStore, live?: HaLive): LocalTool[
 			inputSchema: ShowSchema,
 			run: async (args) => {
 				const a = check<{ title: string; subtitle?: string; widgets: WidgetInput[] }>(ShowSchema, args);
-				if (live) await live.start().catch(() => {});
+				await live?.start();
 				const { ok, problems } = normalizeAll(a.widgets, new Set());
 				if (!ok.length) return report("Showed", ok, problems);
 				store.replace(a.title, ok, a.subtitle);
@@ -124,7 +125,7 @@ export function dashboardTools(store: DashboardStore, live?: HaLive): LocalTool[
 			inputSchema: AddSchema,
 			run: async (args) => {
 				const a = check<{ widgets: WidgetInput[]; before?: string }>(AddSchema, args);
-				if (live) await live.start().catch(() => {});
+				await live?.start();
 				const { ok, problems } = normalizeAll(a.widgets, new Set(store.value.widgets.map((w) => w.id)));
 				if (ok.length) store.upsert(ok, a.before);
 				return report("Added or updated", ok, problems);

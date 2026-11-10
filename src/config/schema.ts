@@ -1,4 +1,5 @@
 import { type Static, Type } from "typebox";
+import { LOG_LEVELS } from "../util/log.js";
 
 const StringMap = Type.Record(Type.String(), Type.String());
 
@@ -114,11 +115,9 @@ export const WakeWordSchema = Type.Object(
 		threshold: Type.Number({ minimum: 0, maximum: 1, default: 0.5 }),
 		patience: Type.Integer({ minimum: 1, default: 1, description: "Consecutive 80ms frames above threshold required" }),
 		cooldownSec: Type.Number({ minimum: 0, default: 2 }),
-		wyoming: Type.Optional(
-			Type.Object(
-				{ ...WyomingEndpoint, port: Type.Integer({ minimum: 1, maximum: 65535, default: 10400 }), names: Type.Optional(Type.Array(Type.String())) },
-				{ additionalProperties: false },
-			),
+		wyoming: Type.Object(
+			{ ...WyomingEndpoint, port: Type.Integer({ minimum: 1, maximum: 65535, default: 10400 }), names: Type.Optional(Type.Array(Type.String())) },
+			{ additionalProperties: false, default: {} },
 		),
 	},
 	{ additionalProperties: false, default: {} },
@@ -237,7 +236,7 @@ export const WebSchema = Type.Object(
 export const ConfigSchema = Type.Object(
 	{
 		language: Type.String({ default: "en", description: "BCP-47 language code used for replies, STT and TTS" }),
-		logLevel: Type.Optional(Type.Union([Type.Literal("debug"), Type.Literal("info"), Type.Literal("warn"), Type.Literal("error")])),
+		logLevel: Type.Optional(Type.Union(LOG_LEVELS.map((l) => Type.Literal(l)))),
 		homeassistant: Type.Optional(HomeAssistantSchema),
 		agent: AgentSchema,
 		mcpServers: Type.Record(Type.String(), McpServerSchema, { default: {} }),
