@@ -44,6 +44,6 @@ export function claudeToolName(server: string, tool: string): string {
 
 /** The transport a server's config asks for: explicit, else stdio for a command, else "auto" (try http, then sse). */
 export function configuredTransport(cfg: { transport?: "auto" | "http" | "sse" | "stdio"; command?: string }): "auto" | "http" | "sse" | "stdio" {
-	if (cfg.transport) return cfg.transport;
+	if (cfg.transport && cfg.transport !== "auto") return cfg.transport;
 	return cfg.command ? "stdio" : "auto";
 }

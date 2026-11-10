@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Value } from "typebox/value";
 import { parse as parseYaml } from "yaml";
 import { HA_MCP_SERVER } from "../homeassistant/types.js";
+import { configuredTransport } from "../mcp/policy.js";
 import type { TSchema } from "typebox";
 import { type Config, ConfigSchema, type McpServerConfig, McpServerSchema, SttSchema, TtsSchema } from "./schema.js";
 
@@ -128,8 +129,10 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 	}
 
 	for (const [name, server] of Object.entries(config.mcpServers)) {
-		if (!server.url && !server.command) {
-			throw new ConfigError(`mcpServers.${name}: set either "url" (http/sse) or "command" (stdio)`);
+		const transport = configuredTransport(server);
+		if (transport === "stdio" ? !server.command : !server.url) {
+			const needs = transport === "stdio" ? '"command"' : transport === "auto" ? 'either "url" (http/sse) or "command" (stdio)' : '"url"';
+			throw new ConfigError(`mcpServers.${name}: transport "${transport}" needs ${needs}`);
 		}
 	}
 	return config;
