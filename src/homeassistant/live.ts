@@ -1,20 +1,10 @@
 import { EventEmitter } from "node:events";
+import type { WebConfig } from "../config/schema.js";
 import { createLogger } from "../util/log.js";
+import { type CalendarEvent, type CalendarResult, type EntityState, type HistoryPoint, PROTECTED_COVER_CLASSES, type TodoItem } from "./types.js";
 import { HaWebSocket } from "./websocket.js";
 
 const log = createLogger("ha-live");
-
-/** The part of a Home Assistant state object the web app needs. */
-export interface EntityState {
-	entity_id: string;
-	state: string;
-	name: string;
-	area?: string;
-	unit?: string;
-	device_class?: string;
-	attributes: Record<string, unknown>;
-	last_changed: string;
-}
 
 /** Attributes worth sending to the browser; the rest (often large lists) stays on the server. */
 const KEEP_ATTRIBUTES = new Set([
@@ -73,7 +63,7 @@ const KEEP_ATTRIBUTES = new Set([
 	"finishes_at",
 ]);
 
-export type EntityScope = "exposed" | "all";
+export type EntityScope = WebConfig["entities"];
 
 /**
  * Domains and services the dashboard may call when someone taps a control, with the service
@@ -100,31 +90,9 @@ export const DASHBOARD_SERVICES: Record<string, Record<string, string[]>> = {
 	todo: { add_item: ["item"], update_item: ["item", "status"] },
 };
 
-/** Device classes of covers that open the home to the outside: never operated from a dashboard tap. */
-const PROTECTED_COVERS = new Set(["garage", "gate", "door"]);
-
-export interface HistoryPoint {
-	t: number;
-	v: number;
-}
-
-/** A calendar event for the web app. `start` and `end` are Home Assistant's: a date for an all-day event, else a date-time. */
-export interface CalendarEvent {
-	calendar: string;
-	summary: string;
-	start: string;
-	end: string;
-	location?: string;
-}
-
-export interface TodoItem {
-	uid?: string;
-	summary: string;
-	status: string;
-	due?: string;
-}
-
 const MAX_CALENDAR_EVENTS = 60;
+/** Points per entity in a history answer. */
+const HISTORY_POINTS = 120;
 
 /** Home Assistant gives an all-day event a bare date, which means midnight here, not in UTC as `Date.parse` reads it. */
 function eventTime(start: string): number {
@@ -185,14 +153,16 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 		return this.ws.connected && this.states.size > 0;
 	}
 
-	/** Connect and load everything; resolves once states are available. Retries in the background on failure. */
+	/**
+	 * Connect and load everything. Resolves once states are available or loading failed (see
+	 * `connected` and `lastError`); never rejects. Retries in the background on failure.
+	 */
 	start(): Promise<void> {
 		this.ready ??= this.load().catch((err) => {
 			this.lastError = (err as Error).message;
 			this.ready = undefined;
 			log.warn(`Could not load Home Assistant states: ${this.lastError}`);
 			this.scheduleRetry();
-			throw err;
 		});
 		return this.ready;
 	}
@@ -201,7 +171,7 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 		if (this.closed || this.retryTimer) return;
 		this.retryTimer = setTimeout(() => {
 			this.retryTimer = undefined;
-			this.start().catch(() => {});
+			void this.start();
 		}, this.retryDelay);
 		this.retryTimer.unref();
 		this.retryDelay = Math.min(this.retryDelay * 2, 60_000);
@@ -322,7 +292,7 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 	}
 
 	/** Numeric history of entities over the last `hours`, downsampled to at most `points` per entity. */
-	async history(entityIds: string[], hours: number, points = 120): Promise<Record<string, HistoryPoint[]>> {
+	async history(entityIds: string[], hours: number): Promise<Record<string, HistoryPoint[]>> {
 		const ids = entityIds.filter((id) => this.inScope(id));
 		if (!ids.length) return {};
 		const end = new Date();
@@ -341,13 +311,14 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 			const raw = (res?.[id] ?? [])
 				.map((p) => ({ t: Math.round((p.lu ?? p.lc ?? 0) * 1000), v: Number(p.s) }))
 				.filter((p) => Number.isFinite(p.v) && p.t > 0);
-			out[id] = downsample(raw, points);
+			out[id] = downsample(raw, HISTORY_POINTS);
 		}
 		return out;
 	}
 
 	/** Events of the calendars in scope from now until `days` ahead, soonest first. */
-	async calendarEvents(entityIds: string[], days: number, now = new Date()): Promise<{ events: CalendarEvent[]; truncated: boolean }> {
+	async calendarEvents(entityIds: string[], days: number): Promise<CalendarResult> {
+		const now = new Date();
 		const ids = entityIds.filter((id) => id.startsWith("calendar.") && this.inScope(id));
 		if (!ids.length) return { events: [], truncated: false };
 		const res = await this.ws.command<{ response?: Record<string, { events?: Omit<CalendarEvent, "calendar">[] }> }>({
@@ -378,7 +349,7 @@ export class HaLive extends EventEmitter<{ state: [string, EntityState | undefin
 		if (!allowed) throw new Error(`${domain}.${service} can't be used from the dashboard; ask the assistant instead`);
 		const state = this.get(entityId);
 		if (!state) throw new Error(`${entityId} is not available to the dashboard`);
-		if (domain === "cover" && PROTECTED_COVERS.has(state.device_class ?? "")) throw new Error(`${state.name} can only be operated by asking the assistant`);
+		if (domain === "cover" && PROTECTED_COVER_CLASSES.has(state.device_class ?? "")) throw new Error(`${state.name} can only be operated by asking the assistant`);
 		const clean: Record<string, unknown> = {};
 		for (const [k, v] of Object.entries(data)) if (allowed.includes(k)) clean[k] = v;
 		await this.ws.command({ type: "call_service", domain, service, service_data: clean, target: { entity_id: entityId } });

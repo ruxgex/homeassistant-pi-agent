@@ -1,4 +1,5 @@
 import { connect, type Socket } from "node:net";
+import { SAMPLE_RATE } from "../audio/wav.js";
 
 export interface WyomingEvent {
 	type: string;
@@ -128,7 +129,6 @@ export class WyomingClient {
 		});
 	}
 
-	/** Wait for an event of one of the given types, skipping others. */
 	async waitFor(types: string[], timeoutMs = 30000): Promise<WyomingEvent> {
 		const deadline = Date.now() + timeoutMs;
 		for (;;) {
@@ -144,4 +144,4 @@ export class WyomingClient {
 	}
 }
 
-export const AUDIO_FORMAT = { rate: 16000, width: 2, channels: 1 } as const;
+export const AUDIO_FORMAT = { rate: SAMPLE_RATE, width: 2, channels: 1 } as const;

@@ -1,15 +1,14 @@
 import type { Config } from "../config/schema.js";
 import { HaFastPath } from "../homeassistant/fast-path.js";
+import { HA_MCP_SERVER, LIVE_CONTEXT_TOOL } from "../homeassistant/types.js";
 import type { LocalMcpServer } from "../mcp/local-server.js";
 import type { McpManager, ToolInfo } from "../mcp/manager.js";
-import { bareToolName, claudeToolName } from "../mcp/policy.js";
+import { bareToolName } from "../mcp/policy.js";
 import { createLogger } from "../util/log.js";
-import type { AgentBackend, AskOptions, BackendHost, ConfirmHandler, ConfirmRequest, LocalServerEntry, TurnOutcome } from "./backend.js";
+import { type AgentBackend, type AskOptions, type BackendHost, type ConfirmHandler, type LocalServerEntry, ownTools, type TurnOutcome } from "./backend.js";
 import { ClaudeBackend } from "./claude-backend.js";
 import { OpenAiBackend } from "./openai-backend.js";
-import { buildSystemPrompt, buildUserMessage } from "./prompt.js";
-
-export type { AskOptions, ConfirmHandler, ConfirmRequest, ToolEvent } from "./backend.js";
+import { type AgentMode, buildSystemPrompt, buildUserMessage, endsWithQuestion } from "./prompt.js";
 
 const log = createLogger("agent");
 
@@ -17,6 +16,7 @@ const log = createLogger("agent");
 const PREFETCH_MAX_AGE_MS = 20_000;
 const LIVE_CONTEXT_TIMEOUT_MS = 4000;
 const MAX_HANDLED_NOTES = 6;
+const DECLINED = "The user did not confirm this action, so it was not performed. Do not retry it.";
 
 export interface AskResult extends TurnOutcome {
 	/** Who answered: the model, or Home Assistant's built-in intent matcher (fast path). */
@@ -26,7 +26,7 @@ export interface AskResult extends TurnOutcome {
 export interface HomeAgentOptions {
 	config: Config;
 	mcp?: McpManager;
-	mode: "voice" | "text";
+	mode: AgentMode;
 	confirm?: ConfirmHandler;
 }
 
@@ -39,7 +39,7 @@ export interface HomeAgentOptions {
 export class HomeAgent {
 	private readonly config: Config;
 	private readonly mcp?: McpManager;
-	private readonly mode: "voice" | "text";
+	private readonly mode: AgentMode;
 	private readonly fastPath?: HaFastPath;
 	private readonly backend: AgentBackend;
 	private lastActivity = 0;
@@ -47,7 +47,7 @@ export class HomeAgent {
 	private handled: { request: string; reply: string }[] = [];
 	private prefetched?: { at: number; promise: Promise<string | undefined> };
 	private idleTimer?: NodeJS.Timeout;
-	confirm?: ConfirmHandler;
+	private confirm?: ConfirmHandler;
 	private readonly localServers: LocalServerEntry[] = [];
 
 	constructor(opts: HomeAgentOptions) {
@@ -63,9 +63,14 @@ export class HomeAgent {
 			localServers: this.localServers,
 			systemPrompt: () => this.systemPrompt(),
 			toolLabels: () => this.toolLabels(),
-			confirm: (req) => this.askConfirmation(req),
+			mayRun: (name, args) => this.mayRun(name, args),
 		};
 		this.backend = this.config.agent.provider === "openai" ? new OpenAiBackend(host) : new ClaudeBackend(host);
+	}
+
+	/** Who answers when a `confirm` tool wants to run, replacing the one given at construction. */
+	setConfirmHandler(handler: ConfirmHandler): void {
+		this.confirm = handler;
 	}
 
 	/** The model requests run on. */
@@ -78,10 +83,15 @@ export class HomeAgent {
 		return this.backend.label;
 	}
 
+	/** Models worth offering in a model picker. */
+	get models(): string[] {
+		const agent = this.config.agent;
+		return [...new Set([agent.model, ...agent.fallbackModels, ...this.backend.aliases])];
+	}
+
 	/** Switch the model at runtime (e.g. `/model sonnet` in chat). The conversation carries over. */
-	setModel(model: string): string {
+	setModel(model: string): void {
 		this.backend.setModel(model);
-		return model;
 	}
 
 	/**
@@ -91,7 +101,7 @@ export class HomeAgent {
 	 */
 	addLocalServer(server: LocalMcpServer, opts: { instructions?: string; label?: string } = {}): void {
 		this.localServers.push({ server, ...opts });
-		this.backend.toolsChanged();
+		this.backend.toolsChanged?.();
 	}
 
 	/** MCP tools the agent may use (allowed or needing confirmation). */
@@ -104,13 +114,8 @@ export class HomeAgent {
 	}
 
 	/** Get the backend ready now, so the first request doesn't wait for it. */
-	warmUp(): Promise<void> {
-		return this.backend.warmUp();
-	}
-
-	/** Forget the conversation: the next request starts a new one. */
-	reset(): void {
-		this.endConversation();
+	async warmUp(): Promise<void> {
+		await this.backend.warmUp?.();
 	}
 
 	abort(): void {
@@ -134,7 +139,8 @@ export class HomeAgent {
 
 	// ── conversation lifecycle ─────────────────────────────────────────────
 
-	private endConversation(): void {
+	/** Forget the conversation: the next request starts a new one. */
+	reset(): void {
 		clearTimeout(this.idleTimer);
 		this.awaitingAnswer = false;
 		this.handled = [];
@@ -149,7 +155,7 @@ export class HomeAgent {
 		this.idleTimer = setTimeout(() => {
 			if (this.backend.busy) return;
 			log.debug("Conversation expired, starting a new one");
-			this.endConversation();
+			this.reset();
 		}, sec * 1000);
 		this.idleTimer.unref();
 	}
@@ -172,26 +178,36 @@ export class HomeAgent {
 
 	private toolLabels(): Map<string, string> {
 		const labels = new Map((this.mcp?.listTools() ?? []).map((t) => [t.name, t.label]));
-		for (const l of this.localServers) {
-			for (const t of l.server.toolNames) labels.set(claudeToolName(l.server.name, t), l.label ? `${l.label}: ${t.replace(/_/g, " ")}` : t);
-		}
+		for (const t of ownTools(this.localServers)) labels.set(t.fullName, t.label);
 		return labels;
 	}
 
-	private async askConfirmation(req: ConfirmRequest): Promise<boolean> {
-		if (!this.confirm) return false;
-		return this.confirm(req).catch((err) => {
+	private async mayRun(toolName: string, args: unknown): Promise<string | undefined> {
+		if (ownTools(this.localServers).some((t) => t.fullName === toolName)) return undefined;
+		const tool = this.mcp?.listTools().find((t) => t.name === toolName);
+		if (tool?.decision === "allow") return undefined;
+		if (tool?.decision !== "confirm") {
+			log.info(`Denied ${toolName}: not allowed by the tool policy`);
+			return "This tool is not allowed.";
+		}
+		let approved = false;
+		try {
+			approved = (await this.confirm?.({ toolName, label: tool.label, server: tool.server, args })) ?? false;
+		} catch (err) {
 			log.warn("Confirmation failed", err);
-			return false;
-		});
+			return "The confirmation failed, so the action was not performed.";
+		}
+		if (approved) return undefined;
+		log.info(`User declined ${toolName}`);
+		return DECLINED;
 	}
 
 	// ── live context ───────────────────────────────────────────────────────
 
 	private liveContextTool(): ToolInfo | undefined {
 		if (!this.config.agent.liveContext || !this.mcp) return undefined;
-		const tools = this.mcp.listTools().filter((t) => bareToolName(t.remoteName) === "GetLiveContext" && t.decision !== "deny");
-		return tools.find((t) => t.server === "homeassistant") ?? tools[0];
+		const tools = this.mcp.listTools().filter((t) => bareToolName(t.remoteName) === LIVE_CONTEXT_TOOL && t.decision !== "deny");
+		return tools.find((t) => t.server === HA_MCP_SERVER) ?? tools[0];
 	}
 
 	private async fetchLiveContext(): Promise<string | undefined> {
@@ -224,15 +240,14 @@ export class HomeAgent {
 
 	// ── requests ───────────────────────────────────────────────────────────
 
-	/** Handle one user request and return the reply. */
 	async ask(text: string, opts: AskOptions = {}): Promise<AskResult> {
 		const agentCfg = this.config.agent;
 		const timeoutMs = agentCfg.conversationTimeoutSec * 1000;
-		if (this.lastActivity && timeoutMs > 0 && Date.now() - this.lastActivity > timeoutMs) this.endConversation();
+		// The idle timer runs on a clock that stops while the machine sleeps; the wall clock doesn't.
+		if (this.lastActivity && timeoutMs > 0 && Date.now() - this.lastActivity > timeoutMs) this.reset();
 		clearTimeout(this.idleTimer);
 		this.lastActivity = Date.now();
 
-		// Home Assistant's own intent matcher, unless the agent is waiting for an answer to its question.
 		if (this.fastPath && !this.awaitingAnswer) {
 			const live = this.prefetched;
 			const fast = await this.fastPath.handle(text);
@@ -246,17 +261,17 @@ export class HomeAgent {
 			}
 		}
 
-		const [liveContext] = await Promise.all([this.takeLiveContext(), this.backend.prepare()]);
+		const [liveContext] = await Promise.all([this.takeLiveContext(), this.backend.prepare?.()]);
 		const message = buildUserMessage({ text, liveContext, handled: this.handled });
 		const outcome = await this.backend.run(message, opts);
 
 		this.lastActivity = Date.now();
 		if (outcome.error) {
 			// Don't build on a broken transcript: the next request starts a new conversation.
-			this.endConversation();
+			this.reset();
 		} else {
 			this.handled = [];
-			this.awaitingAnswer = /[?？]\s*$/.test(outcome.text);
+			this.awaitingAnswer = endsWithQuestion(outcome.text);
 			this.scheduleIdle();
 		}
 		return { ...outcome, handledBy: "agent" };

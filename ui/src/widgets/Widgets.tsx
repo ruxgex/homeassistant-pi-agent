@@ -1,11 +1,11 @@
 import { type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, type CalendarResult, type TodoItem } from "../api";
-import { isDaytime, useClockDay } from "../clock";
-import { type EntityState, setOptimistic, useEntities, useEntity, useLive, type Widget } from "../live";
-import { demoEvents, demoTasks } from "../demo";
-import { LoadGate } from "./load-gate";
+import { CALENDAR_DAYS, type PlotSeries, type Widget } from "../../../src/dashboard/types";
+import { type CalendarResult, type EntityState, type HistoryPoint, NO_VALUE_STATES, type TodoItem } from "../../../src/homeassistant/types";
+import { useClockDay } from "../clock";
+import { setOptimistic, useEntities, useEntity, useHome, useHomeState } from "../home";
 import { usePack } from "../themes/store";
-import { agenda, clamp01, dayLabel, fmtCountdown, fmtNumber, fmtState, haDuration, isOn, lightColor, normalise, num, parseHaDate, rangeFor, relTime, rgbToHex, shortName, timerProgress, UNAVAILABLE, taskId, visibleDone } from "./format";
+import { agenda, clamp01, dayLabel, fmtCountdown, fmtNumber, fmtState, haDuration, isOn, lightColor, normalise, num, parseHaDate, rangeFor, relTime, rgbToHex, shortName, taskId, timerProgress, visibleDone } from "./format";
+import { LoadGate } from "./load-gate";
 
 /** A theme's exit may never finish (an offscreen shader doesn't draw): the widget goes anyway. */
 const EXIT_LIMIT_MS = 1500;
@@ -15,24 +15,9 @@ export interface WidgetViewProps {
 	leaving?: boolean;
 	onLeft?: () => void;
 	revealDelay?: number;
-	/** Demo mode (gallery): no service calls. */
-	demo?: boolean;
 }
 
 type Common = Pick<WidgetViewProps, "leaving" | "onLeft" | "revealDelay"> & { accent?: string; className: string };
-
-async function call(entity: string, service: string, data: Record<string, unknown> = {}, demo?: boolean) {
-	if (demo) {
-		window.dispatchEvent(new CustomEvent("casa:demo-service", { detail: { entity, service, data } }));
-		return;
-	}
-	try {
-		await api.service(entity, service, data);
-	} catch (err) {
-		console.warn(err);
-		window.dispatchEvent(new CustomEvent("casa:toast", { detail: (err as Error).message }));
-	}
-}
 
 function Title({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
 	// "Kitchen / Kitchen": a subtitle that repeats the title says nothing.
@@ -82,8 +67,9 @@ function useDragOrTap(onTap: () => void, onDrag: (v: number) => void, onCommit: 
 
 // ── light ──────────────────────────────────────────────────────────────────
 
-function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function LightWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { LightPanel } = usePack().panels;
+	const { service: call } = useHome();
 	const states = useEntities(widget.entities);
 	const [drag, setDrag] = useState<number>();
 	const single = widget.entities.length === 1;
@@ -98,7 +84,7 @@ function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	}));
 	const toggle = (id: string, s?: EntityState) => {
 		setOptimistic(id, { state: isOn(s) ? "off" : "on" });
-		void call(id, "toggle", {}, demo);
+		void call(id, "toggle", {});
 	};
 	const gestures = useDragOrTap(
 		() => single && toggle(widget.entities[0], s0),
@@ -107,7 +93,7 @@ function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 			if (!single) return;
 			const id = widget.entities[0];
 			setOptimistic(id, v < 0.02 ? { state: "off" } : { state: "on", attributes: { brightness: Math.round(v * 255) } });
-			void call(id, v < 0.02 ? "turn_off" : "turn_on", v < 0.02 ? {} : { brightness_pct: Math.max(1, Math.round(v * 100)) }, demo);
+			void call(id, v < 0.02 ? "turn_off" : "turn_on", v < 0.02 ? {} : { brightness_pct: Math.max(1, Math.round(v * 100)) });
 			setDrag(undefined);
 		},
 	);
@@ -120,7 +106,7 @@ function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 				<div className="w-fill">
 					<Title sub={s0?.area}>{widget.title ?? s0?.name ?? widget.entities[0]}</Title>
 					<div className="w-foot">
-						<div className={`w-big ${isOn(s0) || drag ? "" : "dim"}`}>{UNAVAILABLE.has(s0?.state ?? "") ? "—" : isOn(s0) || drag ? `${pct}%` : "Off"}</div>
+						<div className={`w-big ${isOn(s0) || drag ? "" : "dim"}`}>{NO_VALUE_STATES.has(s0?.state ?? "") ? "—" : isOn(s0) || drag ? `${pct}%` : "Off"}</div>
 						<div className="w-hint">tap · drag</div>
 					</div>
 				</div>
@@ -147,13 +133,14 @@ function LightWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 
 // ── toggle / scene ─────────────────────────────────────────────────────────
 
-function ToggleWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function ToggleWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { SwitchPanel } = usePack().panels;
+	const { service: call } = useHome();
 	const states = useEntities(widget.entities);
 	const on = states.filter(isOn).length / Math.max(states.length, 1);
 	const toggle = (id: string, s?: EntityState) => {
 		setOptimistic(id, { state: isOn(s) ? "off" : "on" });
-		void call(id, "toggle", {}, demo);
+		void call(id, "toggle", {});
 	};
 	const single = states.length === 1;
 	return (
@@ -178,8 +165,9 @@ function ToggleWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	);
 }
 
-function SceneWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function SceneWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { CardPanel } = usePack().panels;
+	const { service: call } = useHome();
 	const states = useEntities(widget.entities);
 	return (
 		<CardPanel {...c} accent={widget.accent} tone="scene">
@@ -187,7 +175,7 @@ function SceneWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 				<Title>{widget.title ?? "Scenes"}</Title>
 				<div className="w-pills">
 					{states.map((s, i) => (
-						<button type="button" key={widget.entities[i]} className="pill" onClick={() => call(widget.entities[i], "turn_on", {}, demo)}>
+						<button type="button" key={widget.entities[i]} className="pill" onClick={() => call(widget.entities[i], "turn_on", {})}>
 							{shortName(s) || widget.entities[i]}
 						</button>
 					))}
@@ -199,7 +187,7 @@ function SceneWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 
 // ── numbers ────────────────────────────────────────────────────────────────
 
-function GaugeWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+function GaugeWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { GaugePanel } = usePack().panels;
 	const s = useEntity(widget.entities[0]);
 	const [lo, hi] = rangeFor(s, widget.props);
@@ -217,62 +205,32 @@ function GaugeWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 	);
 }
 
-/** History for numeric entities: fetched once, then extended with live states. */
-function useHistory(ids: string[], hours: number, demo?: boolean): Record<string, { t: number; v: number }[]> {
-	const [series, setSeries] = useState<Record<string, { t: number; v: number }[]>>({});
+const NO_SERIES: Record<string, HistoryPoint[]> = {};
+
+/** History for numeric entities: fetched now and every 5 minutes, then extended with live states. */
+function useHistory(ids: string[], hours: number): Record<string, HistoryPoint[]> {
+	const home = useHome();
 	const key = ids.join(",");
-	useEffect(() => {
-		if (demo || !ids.length) return;
-		let stop = false;
-		const load = () =>
-			api
-				.history(ids, hours)
-				.then((r) => !stop && setSeries(r.series))
-				.catch(() => {});
-		void load();
-		const timer = window.setInterval(load, 5 * 60_000);
-		return () => {
-			stop = true;
-			clearInterval(timer);
-		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [key, hours, demo]);
+	const { value: series = NO_SERIES } = useRemote<Record<string, HistoryPoint[]>>(() => (ids.length ? home.history(ids, hours) : Promise.resolve({})), `${key}|${hours}`);
 	const live = useEntities(ids);
 	return useMemo(() => {
-		const out: Record<string, { t: number; v: number }[]> = {};
+		const out: Record<string, HistoryPoint[]> = {};
 		ids.forEach((id, i) => {
 			const v = num(live[i]);
-			const pts = [...(series[id] ?? demoSeries(id, demo, v))];
+			const pts = [...(series[id] ?? [])];
 			if (v !== undefined && (!pts.length || pts[pts.length - 1].v !== v)) pts.push({ t: Date.now(), v });
 			out[id] = pts;
 		});
 		return out;
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		// biome-ignore lint/correctness/useExhaustiveDependencies: keyed by the id list
 	}, [series, live, key]);
 }
 
-/** A plausible day of history ending near `end`, for the gallery. */
-function demoSeries(id: string, demo?: boolean, end = 20): { t: number; v: number }[] {
-	if (!demo) return [];
-	let seed = [...id].reduce((a, ch) => a + ch.charCodeAt(0), 0);
-	const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-	const scale = Math.max(Math.abs(end) * 0.12, 0.5);
-	const walk: number[] = [];
-	let v = 0;
-	let drift = 0;
-	for (let i = 0; i < 48; i++) {
-		drift = drift * 0.8 + (rnd() - 0.5) * 0.25;
-		walk.push((v += drift + Math.sin(i / 7 + seed) * 0.25));
-	}
-	const last = walk[walk.length - 1];
-	return walk.map((w, i) => ({ t: Date.now() - (48 - i) * 1800_000, v: end + (w - last) * scale }));
-}
-
-function StatWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function StatWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { SparkPanel } = usePack().panels;
 	const s = useEntity(widget.entities[0]);
 	const hours = Number(widget.props.hours) || 24;
-	const hist = useHistory(widget.entities, hours, demo)[widget.entities[0]] ?? [];
+	const hist = useHistory(widget.entities, hours)[widget.entities[0]] ?? [];
 	const vals = hist.map((p) => p.v);
 	const { data } = normalise([vals], true);
 	const v = num(s);
@@ -295,12 +253,12 @@ function StatWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	);
 }
 
-function ChartWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function ChartWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { panels, seriesColors } = usePack();
 	const { ChartPanel } = panels;
 	const states = useEntities(widget.entities);
 	const hours = Number(widget.props.hours) || 24;
-	const hist = useHistory(widget.entities, hours, demo);
+	const hist = useHistory(widget.entities, hours);
 	const series = widget.entities.map((id) => (hist[id] ?? []).map((p) => p.v));
 	const units = new Set(states.map((s) => s?.unit ?? ""));
 	const { data, min, max } = normalise(series, units.size <= 1);
@@ -357,8 +315,9 @@ function ChartWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 
 // ── climate / weather / media / cover ──────────────────────────────────────
 
-function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function ClimateWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { ThermostatPanel } = usePack().panels;
+	const { service: call } = useHome();
 	const id = widget.entities[0];
 	const s = useEntity(id);
 	const a = s?.attributes ?? {};
@@ -374,7 +333,7 @@ function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 		if (target === undefined) return;
 		const next = Math.min(hi, Math.max(lo, Math.round((target + delta) / step) * step));
 		setOptimistic(id, { attributes: { temperature: next } });
-		void call(id, "set_temperature", { temperature: next }, demo);
+		void call(id, "set_temperature", { temperature: next });
 	};
 	return (
 		<ThermostatPanel
@@ -414,14 +373,13 @@ function ClimateWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	);
 }
 
-function WeatherWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+function WeatherWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { WeatherPanel } = usePack().panels;
 	const s = useEntity(widget.entities[0]);
 	const a = s?.attributes ?? {};
-	const sun = useLive((x) => x.snapshot?.entities["sun.sun"]);
-	const ambient = useLive((x) => x.snapshot?.ambient);
+	const day = useHomeState((x) => x?.ambient?.day);
 	const clock = useClockDay();
-	const isDay = sun ? sun.state === "above_horizon" : isDaytime(ambient, clock);
+	const isDay = day ?? clock;
 	const cond = s?.state ?? "sunny";
 	return (
 		<WeatherPanel {...c} accent={widget.accent} condition={cond} day={isDay}>
@@ -446,8 +404,9 @@ function WeatherWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) 
 	);
 }
 
-function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function MediaWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { MediaPanel } = usePack().panels;
+	const { service: call } = useHome();
 	const id = widget.entities[0];
 	const s = useEntity(id);
 	const a = s?.attributes ?? {};
@@ -470,7 +429,7 @@ function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 						<span>{a.media_artist ?? a.app_name ?? ""}</span>
 					</div>
 					<div className="w-transport">
-						<button type="button" className="round" aria-label="Previous" onClick={() => call(id, "media_previous_track", {}, demo)}>
+						<button type="button" className="round" aria-label="Previous" onClick={() => call(id, "media_previous_track", {})}>
 							‹‹
 						</button>
 						<button
@@ -479,12 +438,12 @@ function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 							aria-label={playing ? "Pause" : "Play"}
 							onClick={() => {
 								setOptimistic(id, { state: playing ? "paused" : "playing" });
-								void call(id, "media_play_pause", {}, demo);
+								void call(id, "media_play_pause", {});
 							}}
 						>
 							{playing ? "❚❚" : "▶"}
 						</button>
-						<button type="button" className="round" aria-label="Next" onClick={() => call(id, "media_next_track", {}, demo)}>
+						<button type="button" className="round" aria-label="Next" onClick={() => call(id, "media_next_track", {})}>
 							››
 						</button>
 					</div>
@@ -494,8 +453,9 @@ function MediaWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	);
 }
 
-function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function CoverWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { CoverPanel } = usePack().panels;
+	const { service: call } = useHome();
 	const [sel, setSel] = useState(0);
 	const states = useEntities(widget.entities);
 	const id = widget.entities[Math.min(sel, widget.entities.length - 1)];
@@ -506,13 +466,13 @@ function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 		() => {
 			const open = posOf(s) < 0.5;
 			setOptimistic(id, { state: open ? "opening" : "closing", attributes: { current_position: open ? 100 : 0 } });
-			void call(id, open ? "open_cover" : "close_cover", {}, demo);
+			void call(id, open ? "open_cover" : "close_cover", {});
 		},
 		(v) => setDrag(v),
 		(v) => {
 			const p = Math.round(v * 100);
 			setOptimistic(id, { attributes: { current_position: p } });
-			void call(id, "set_cover_position", { position: p }, demo);
+			void call(id, "set_cover_position", { position: p });
 			setDrag(undefined);
 		},
 		"y",
@@ -542,7 +502,7 @@ function CoverWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 
 // ── lists and notes ────────────────────────────────────────────────────────
 
-function EntitiesWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+function EntitiesWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { CardPanel } = usePack().panels;
 	const states = useEntities(widget.entities);
 	const area = states[0]?.area;
@@ -588,7 +548,7 @@ function Markdown({ text }: { text: string }) {
 	return <div className="md">{blocks}</div>;
 }
 
-function NoteWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+function NoteWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { CardPanel } = usePack().panels;
 	return (
 		<CardPanel {...c} accent={widget.accent} tone="note">
@@ -607,12 +567,6 @@ function NoteWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 
 // ── plot: numbers the agent worked out ─────────────────────────────────────
 
-interface PlotSeries {
-	label: string;
-	kind: "actual" | "forecast" | "simulated";
-	points: [number, number][];
-}
-
 /** What isn't real is dashed, in a pattern per series, so scenarios differ in every theme. */
 const PLOT_DASHES = ["6 4", "2 4", "10 4 2 4", "1 5"];
 const plotDash = (s: PlotSeries, i: number) => (s.kind === "actual" ? undefined : PLOT_DASHES[i % PLOT_DASHES.length]);
@@ -628,7 +582,7 @@ function plotValue(points: [number, number][], x: number): number | undefined {
 	return undefined;
 }
 
-function PlotWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+function PlotWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { panels, seriesColors } = usePack();
 	const { CardPanel } = panels;
 	const series = (widget.props.series ?? []) as PlotSeries[];
@@ -738,7 +692,7 @@ function PlotWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 const BAR_LABEL_PX = 36;
 const BAR_VALUE_PX = 44;
 
-function BarWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
+function BarWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { panels, seriesColors } = usePack();
 	const { CardPanel } = panels;
 	const states = useEntities(widget.entities);
@@ -811,12 +765,11 @@ function BarWidget({ widget, demo: _demo, ...c }: WidgetViewProps & Common) {
 // ── calendar and tasks: read from Home Assistant on demand ─────────────────
 
 /** Data that isn't part of the live state: fetched when `key` changes and every few minutes. */
-function useRemote<T>(load: () => Promise<T>, key: string, demo?: () => T) {
-	const [value, setValue] = useState<T | undefined>(demo);
+function useRemote<T>(load: () => Promise<T>, key: string) {
+	const [value, setValue] = useState<T | undefined>();
 	const [failed, setFailed] = useState(false);
 	const gate = useRef(new LoadGate()).current;
 	const reload = () => {
-		if (demo) return;
 		const mine = gate.startLoad();
 		load()
 			.then((v) => {
@@ -860,14 +813,15 @@ function useNow(every: number): number {
 	return now;
 }
 
-function CalendarWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function CalendarWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { CardPanel } = usePack().panels;
 	const states = useEntities(widget.entities);
-	const days = Number(widget.props.days) || 7;
+	const days = Number(widget.props.days) || CALENDAR_DAYS.default;
 	const now = useNow(60_000);
 	// A calendar's state flips when an event starts or ends, which is a good moment to read it again.
 	const key = `${widget.entities.join(",")}|${days}|${states.map((s) => s?.state).join(",")}`;
-	const { value, failed } = useRemote<CalendarResult>(() => api.calendar(widget.entities, days), key, demo ? () => ({ events: demoEvents(), truncated: false }) : undefined);
+	const home = useHome();
+	const { value, failed } = useRemote<CalendarResult>(() => home.calendar(widget.entities, days), key);
 	const groups = agenda(value?.events ?? [], new Date(now));
 	const several = widget.entities.length > 1;
 	const nameOf = (id: string) => states[widget.entities.indexOf(id)]?.name ?? id;
@@ -910,12 +864,13 @@ function CalendarWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 /** Completed tasks kept in view: lists often hold years of them. */
 const MAX_DONE_SHOWN = 5;
 
-function TasksWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function TasksWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { CardPanel } = usePack().panels;
 	const id = widget.entities[0];
 	const s = useEntity(id);
 	// The list's state is its number of open tasks, so it changes when someone ticks one elsewhere.
-	const { value, failed, change } = useRemote<TodoItem[]>(() => api.todo(id), `${id}|${s?.state}`, demo ? demoTasks : undefined);
+	const home = useHome();
+	const { value, failed, change } = useRemote<TodoItem[]>(() => home.todo(id), `${id}|${s?.state}`);
 	const [draft, setDraft] = useState("");
 	const items = value ?? [];
 	const open = items.filter((t) => t.status !== "completed");
@@ -927,7 +882,7 @@ function TasksWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 		else tickedHere.delete(taskId(task));
 		void change(
 			(current) => (current ?? []).map((t) => (taskId(t) === taskId(task) ? { ...t, status } : t)),
-			() => call(id, "update_item", { item: taskId(task), status }, demo),
+			() => home.service(id, "update_item", { item: taskId(task), status }),
 		);
 	};
 	const add = async (e: FormEvent) => {
@@ -937,7 +892,7 @@ function TasksWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 		setDraft("");
 		await change(
 			(current) => [...(current ?? []), { summary, status: "needs_action" }],
-			() => call(id, "add_item", { item: summary }, demo),
+			() => home.service(id, "add_item", { item: summary }),
 		);
 	};
 	const today = new Date();
@@ -986,13 +941,8 @@ function CountdownWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { GaugePanel } = usePack().panels;
 	const endsAt = Number(widget.props.endsAt);
 	const total = Number(widget.props.seconds) * 1000;
-	const [now, setNow] = useState(Date.now);
+	const now = useNow(Date.now() < endsAt ? 250 : 0);
 	const running = now < endsAt;
-	useEffect(() => {
-		if (!running) return;
-		const timer = window.setInterval(() => setNow(Date.now()), 250);
-		return () => clearInterval(timer);
-	}, [running]);
 	const left = Math.max(endsAt - now, 0);
 	return (
 		<GaugePanel {...c} accent={widget.accent} value={total ? left / total : 0}>
@@ -1006,8 +956,9 @@ function CountdownWidget({ widget, ...c }: WidgetViewProps & Common) {
 	);
 }
 
-function EntityTimerWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
+function EntityTimerWidget({ widget, ...c }: WidgetViewProps & Common) {
 	const { GaugePanel } = usePack().panels;
+	const { service: call } = useHome();
 	const id = widget.entities[0];
 	const s = useEntity(id);
 	const active = s?.state === "active";
@@ -1017,11 +968,11 @@ function EntityTimerWidget({ widget, demo, ...c }: WidgetViewProps & Common) {
 	const startOrPause = () => {
 		if (active) setOptimistic(id, { state: "paused", attributes: { remaining: haDuration(left) } });
 		else setOptimistic(id, { state: "active", attributes: { finishes_at: new Date(Date.now() + left).toISOString() } });
-		void call(id, active ? "pause" : "start", {}, demo);
+		void call(id, active ? "pause" : "start", {});
 	};
 	const cancel = () => {
 		setOptimistic(id, { state: "idle" });
-		void call(id, "cancel", {}, demo);
+		void call(id, "cancel", {});
 	};
 	return (
 		<GaugePanel {...c} accent={widget.accent} value={total ? left / total : 0}>

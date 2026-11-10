@@ -2,6 +2,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { InferenceSession as OrtSession } from "onnxruntime-node";
 import { createLogger } from "../../util/log.js";
+import { SAMPLE_RATE } from "../audio/wav.js";
+import { OWW_FEATURE_MODELS } from "../models.js";
 import type { WakeDetection, WakeWordDetector } from "./types.js";
 
 const log = createLogger("openwakeword");
@@ -117,7 +119,7 @@ export class OpenWakeWord implements WakeWordDetector {
 			if (!existsSync(p)) throw new Error(`Missing ${p}. Run "casa download-models" to fetch the openWakeWord feature models.`);
 			return ort.InferenceSession.create(p, sessionOpts);
 		};
-		const [melSession, embSession] = await Promise.all([shared("melspectrogram.onnx"), shared("embedding_model.onnx")]);
+		const [melSession, embSession] = await Promise.all(OWW_FEATURE_MODELS.map(shared));
 
 		const models: WakeModel[] = [];
 		for (const ref of opts.models) {
@@ -143,7 +145,7 @@ export class OpenWakeWord implements WakeWordDetector {
 	/** Like openWakeWord, seed the feature history with embeddings of 4 s of low-level noise. */
 	private async initFeatureBuffer(): Promise<void> {
 		const rand = lcg(1234);
-		const noise = new Float32Array(16000 * 4);
+		const noise = new Float32Array(SAMPLE_RATE * 4);
 		for (let i = 0; i < noise.length; i++) noise[i] = Math.floor(rand() * 2000) - 1000;
 		const mel = await this.melspectrogram(noise);
 		const windows: Float32Array[] = [];
@@ -191,7 +193,6 @@ export class OpenWakeWord implements WakeWordDetector {
 
 	/** Process one 1280-sample frame; returns per-model scores (0..1). */
 	async scoreFrame(frame: Int16Array): Promise<Record<string, number>> {
-		// Append to the raw buffer, keeping just enough context for the next melspectrogram.
 		const keep = OWW_FRAME_SAMPLES + MEL_CONTEXT_SAMPLES;
 		const merged = new Float32Array(Math.min(this.rawBuffer.length + frame.length, keep));
 		const fromOld = merged.length - frame.length;
@@ -248,7 +249,7 @@ export class OpenWakeWord implements WakeWordDetector {
 		if (detection) {
 			log.debug(`Detected ${detection.name} (${detection.score.toFixed(3)})`);
 			this.reset();
-			this.cooldownFrames = Math.ceil((this.opts.cooldownSec * 16000) / OWW_FRAME_SAMPLES);
+			this.cooldownFrames = Math.ceil((this.opts.cooldownSec * SAMPLE_RATE) / OWW_FRAME_SAMPLES);
 		}
 		return detection;
 	}

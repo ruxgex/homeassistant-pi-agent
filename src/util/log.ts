@@ -1,4 +1,6 @@
-export type LogLevel = "debug" | "info" | "warn" | "error" | "silent";
+/** The levels a user can choose. */
+export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number] | "silent";
 
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
 
@@ -32,7 +34,6 @@ export interface Logger {
 	info(...args: unknown[]): void;
 	warn(...args: unknown[]): void;
 	error(...args: unknown[]): void;
-	child(scope: string): Logger;
 }
 
 /**
@@ -60,6 +61,5 @@ export function createLogger(scope: string): Logger {
 		info: (...a) => write("info", a),
 		warn: (...a) => write("warn", a),
 		error: (...a) => write("error", a),
-		child: (sub) => createLogger(`${scope}:${sub}`),
 	};
 }

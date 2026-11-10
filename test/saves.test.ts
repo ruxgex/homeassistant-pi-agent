@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { SavedSessions } from "../src/dashboard/saves.js";
-import { emptyDashboard } from "../src/dashboard/schema.js";
+import { emptyDashboard } from "../src/dashboard/types.js";
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));

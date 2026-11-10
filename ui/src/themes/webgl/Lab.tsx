@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { setDemoEntity } from "../../live";
 import type { Mood } from "../types";
 import { skyFromWeather, useEnvironment, useSkyClock } from "./ambient";
 import { Skybox } from "./components";
@@ -24,7 +23,7 @@ const SEASON_MONTH: Record<Season, number> = { spring: 3, summer: 6, autumn: 9, 
 const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
 
 /** The component library's sky: pick the weather, an hour or a season, to see a winter night on demand. */
-export function Lab({ mood }: { mood: Mood }) {
+export function Lab({ mood, onWeather }: { mood: Mood; onWeather?: (condition: string) => void }) {
 	// ?sky-weather=snowy starts on another weather (handy for screenshots of the sky).
 	const [weather, setWeather] = useState(() => new URLSearchParams(location.search).get("sky-weather") ?? "rainy");
 	const [hour, setHour] = useState<number>();
@@ -45,7 +44,7 @@ export function Lab({ mood }: { mood: Mood }) {
 		setWeather(c);
 		if (c === "clear-night" && sunUp) setHour(23);
 		if (c !== "clear-night" && weather === "clear-night" && hour === 23) setHour(undefined);
-		setDemoEntity("weather.home", { state: c });
+		onWeather?.(c);
 	};
 
 	return (

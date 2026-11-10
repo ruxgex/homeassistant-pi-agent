@@ -4,7 +4,7 @@
  */
 export type PatchOp = { op: "add" | "replace"; path: string; value: unknown } | { op: "remove"; path: string };
 
-/** Escape one key for a JSON Pointer (RFC 6901). */
+/** A JSON Pointer (RFC 6901) to `keys`. */
 export function pointer(...keys: (string | number)[]): string {
 	return keys.map((k) => `/${String(k).replace(/~/g, "~0").replace(/\//g, "~1")}`).join("");
 }

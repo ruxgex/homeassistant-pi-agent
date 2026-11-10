@@ -3,7 +3,7 @@ import { buildClaudeArgs, buildMcpConfig } from "../src/agent/claude-cli.js";
 import { existsSync } from "node:fs";
 import { buildSystemPrompt, buildUserMessage } from "../src/agent/prompt.js";
 import { BUNDLED_CLAUDE_MD, buildConfig, ConfigError, interpolateEnv } from "../src/config/load.js";
-import { bareToolName, claudeToolName, decideTool } from "../src/mcp/policy.js";
+import { bareToolName, claudeToolName, configuredTransport, decideTool } from "../src/mcp/policy.js";
 
 describe("config", () => {
 	it("interpolates environment variables with fallbacks", () => {
@@ -44,6 +44,17 @@ describe("config", () => {
 		expect(() => buildConfig({ agent: { modell: "haiku" } })).toThrow(/additional properties \(modell\)/);
 		expect(() => buildConfig({ voice: { tts: { provider: "pipr" } } })).toThrow(/voice\.tts\.provider must be one of/);
 		expect(() => buildConfig({ mcpServers: { x: {} } })).toThrow(/url.*command/);
+		expect(() => buildConfig({ mcpServers: { x: { transport: "http", command: "uvx" } } })).toThrow(/transport "http" needs "url"/);
+		expect(() => buildConfig({ mcpServers: { x: { transport: "stdio", url: "http://x" } } })).toThrow(/transport "stdio" needs "command"/);
+	});
+
+	it("picks the MCP transport a server's config implies", () => {
+		expect(configuredTransport({ transport: "sse" })).toBe("sse");
+		expect(configuredTransport({ transport: "http", command: "uvx" })).toBe("http");
+		expect(configuredTransport({ command: "uvx" })).toBe("stdio");
+		expect(configuredTransport({ transport: "auto", command: "uvx" })).toBe("stdio");
+		expect(configuredTransport({})).toBe("auto");
+		expect(buildConfig({ mcpServers: { x: { transport: "auto", command: "uvx" } } }).mcpServers.x.command).toBe("uvx");
 	});
 });
 
@@ -82,7 +93,7 @@ describe("Claude Code invocation", () => {
 	});
 
 	it("translates mcpServers into an --mcp-config document", () => {
-		expect(buildMcpConfig(config.mcpServers, { music: "sse" }, { url: "http://127.0.0.1:9/mcp", token: "secret" })).toEqual({
+		expect(buildMcpConfig(config.mcpServers, { music: "sse" }, [{ name: "casa_approval", url: "http://127.0.0.1:9/mcp", token: "secret" }])).toEqual({
 			mcpServers: {
 				homeassistant: { type: "http", url: "http://ha:8123/api/mcp", headers: { Authorization: "Bearer t" } },
 				weather: { type: "stdio", command: "uvx", args: ["weather-mcp"], env: { CITY: "Rome" } },
@@ -126,13 +137,13 @@ describe("system prompt", () => {
 			language: "it",
 			mode: "voice",
 			serverContext: [{ server: "homeassistant", text: "Assist prompt" }],
-			instructions: "Call me Ruggero.",
+			instructions: "Call me Alex.",
 		});
 		expect(p).toContain("You are Casa");
 		expect(p).toContain("Italian (it)");
 		expect(p).toContain("spoken aloud");
 		expect(p).toContain('<server name="homeassistant">\nAssist prompt\n</server>');
-		expect(p).toContain("Call me Ruggero.");
+		expect(p).toContain("Call me Alex.");
 	});
 });
 

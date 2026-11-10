@@ -51,7 +51,7 @@ agent:
   liveContext: true # send Home Assistant's current state with each request (saves a tool round trip)
   # Extra instructions appended to the built-in system prompt:
   # instructions: |
-  #   Use Celsius. The kids' rooms are "Luca's room" and "Sofia's room".
+  #   Use Celsius. The kids' rooms are "Mia's room" and "Leo's room".
   maxTurns: 12 # cap on model turns (tool round trips) per request
   conversationTimeoutSec: 300 # follow-ups stay in the same Claude session for 5 idle minutes
   requestTimeoutSec: 90

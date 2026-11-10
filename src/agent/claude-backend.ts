@@ -2,10 +2,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { claudeToolName } from "../mcp/policy.js";
 import { createLogger } from "../util/log.js";
-import { type ApprovalDecision, ApprovalServer } from "./approval-server.js";
-import type { AgentBackend, AskOptions, BackendHost, TurnOutcome } from "./backend.js";
+import { type ApprovalDecision, createApprovalServer } from "./approval-server.js";
+import type { LocalMcpServer } from "../mcp/local-server.js";
+import { type AgentBackend, type AskOptions, type BackendHost, guardTurn, ownTools, maxTurnsError, type TurnOutcome, TurnTools } from "./backend.js";
 import {
 	APPROVAL_TOOL_NAME,
 	buildClaudeArgs,
@@ -116,9 +116,7 @@ class ClaudeProcess {
 
 interface Turn {
 	opts: AskOptions;
-	toolCalls: TurnOutcome["toolCalls"];
-	argsById: Map<string, { name: string; input: unknown }>;
-	labels: Map<string, string>;
+	tools: TurnTools;
 	/** Text blocks of the assistant message being streamed. */
 	messageText: string[];
 	stopReason?: string | null;
@@ -135,7 +133,8 @@ interface Turn {
  */
 export class ClaudeBackend implements AgentBackend {
 	readonly label = "Claude Code";
-	private readonly approval: ApprovalServer;
+	readonly aliases = ["haiku", "sonnet", "opus"];
+	private readonly approval: LocalMcpServer;
 	private modelOverride?: string;
 	private proc?: ClaudeProcess;
 	private spawning?: Promise<ClaudeProcess>;
@@ -148,7 +147,7 @@ export class ClaudeBackend implements AgentBackend {
 	private recycleTimer?: NodeJS.Timeout;
 
 	constructor(private readonly host: BackendHost) {
-		this.approval = new ApprovalServer((name, input) => this.approve(name, input));
+		this.approval = createApprovalServer((name, input) => this.approve(name, input));
 	}
 
 	get model(): string {
@@ -266,11 +265,11 @@ export class ClaudeBackend implements AgentBackend {
 
 		const all = this.host.mcp?.listTools() ?? [];
 		const needsApproval = all.some((t) => t.decision === "confirm");
-		const approval = needsApproval ? { url: await this.approval.start(), token: this.approval.token } : undefined;
+		const tools = this.host.localServers.map(({ server }) => server);
 		const local = await Promise.all(
-			this.host.localServers.map(async ({ server }) => ({ name: server.name, url: await server.start(), token: server.token, tools: server.toolNames })),
+			[...tools, ...(needsApproval ? [this.approval] : [])].map(async (server) => ({ name: server.name, url: await server.start(), token: server.token })),
 		);
-		const doc = buildMcpConfig(this.host.config.mcpServers, this.host.mcp?.resolvedTransports(), approval, local);
+		const doc = buildMcpConfig(this.host.config.mcpServers, this.host.mcp?.resolvedTransports(), local);
 		const json = JSON.stringify(doc, null, 2);
 		const mcpConfigPath = join(dir, ".casa-mcp.json");
 		// It holds tokens, so owner-only.
@@ -285,7 +284,7 @@ export class ClaudeBackend implements AgentBackend {
 				mcpConfigPath,
 				allowedTools: [
 					...all.filter((t) => t.decision === "allow").map((t) => t.name),
-					...local.flatMap((l) => l.tools.map((t) => claudeToolName(l.name, t))),
+					...ownTools(this.host.localServers).map((t) => t.fullName),
 				],
 				disallowedTools: all.filter((t) => t.decision === "deny").map((t) => t.name),
 				usePermissionTool: needsApproval,
@@ -335,43 +334,28 @@ export class ClaudeBackend implements AgentBackend {
 
 	/** Called (through the approval server) when Claude wants a tool that is not pre-approved. */
 	private async approve(toolName: string, input: unknown): Promise<ApprovalDecision> {
-		const tool = this.host.mcp?.listTools().find((t) => t.name === toolName);
-		if (tool?.decision !== "confirm") {
-			log.info(`Denied ${toolName}: not allowed by the tool policy`);
-			return { behavior: "deny", message: "This tool is not allowed." };
-		}
-		if (!(await this.host.confirm({ toolName, label: tool.label, server: tool.server, args: input }))) {
-			log.info(`User declined ${toolName}`);
-			return { behavior: "deny", message: "The user did not confirm this action, so it was not performed. Do not retry it." };
-		}
-		return { behavior: "allow", updatedInput: input };
+		const refusal = await this.host.mayRun(toolName, input);
+		return refusal ? { behavior: "deny", message: refusal } : { behavior: "allow", updatedInput: input };
 	}
 
 	// ── requests ───────────────────────────────────────────────────────────
 
 	private runTurn(proc: ClaudeProcess, message: string, opts: AskOptions): Promise<{ text: string; toolCalls: TurnOutcome["toolCalls"]; error?: string }> {
-		const agentCfg = this.host.config.agent;
 		return new Promise((resolve) => {
-			const labels = this.host.toolLabels();
 			let finishIdle!: () => void;
 			proc.idle = new Promise((r) => (finishIdle = r));
 
-			const cleanup = () => {
-				clearTimeout(timer);
-				opts.signal?.removeEventListener("abort", onAbort);
-			};
+			const unguard = guardTurn(this.host.config.agent, opts.signal, (reason) => proc.kill(reason));
 			const turn: Turn = {
 				opts,
-				labels,
-				toolCalls: [],
-				argsById: new Map(),
+				tools: new TurnTools(opts, this.host.toolLabels()),
 				messageText: [],
 				replied: false,
 				reply: (r) => {
 					if (turn.replied) return;
 					turn.replied = true;
-					cleanup();
-					resolve({ ...r, text: r.text.trim(), toolCalls: turn.toolCalls });
+					unguard();
+					resolve({ ...r, text: r.text.trim(), toolCalls: turn.tools.calls });
 				},
 				finished: () => {
 					if (this.turn === turn) {
@@ -381,13 +365,6 @@ export class ClaudeBackend implements AgentBackend {
 					finishIdle();
 				},
 			};
-			const onAbort = () => proc.kill("aborted");
-			opts.signal?.addEventListener("abort", onAbort, { once: true });
-			const timer = setTimeout(() => {
-				log.warn(`Request timed out after ${agentCfg.requestTimeoutSec}s`);
-				proc.kill(`timed out after ${agentCfg.requestTimeoutSec}s`);
-			}, agentCfg.requestTimeoutSec * 1000);
-
 			this.turn = turn;
 			this.turnProc = proc;
 			if (proc.exited) {
@@ -411,7 +388,6 @@ export class ClaudeBackend implements AgentBackend {
 		}
 		const turn = this.turnProc === proc ? this.turn : undefined;
 		if (!turn) return;
-		const label = (name: string) => turn.labels.get(name) ?? name;
 
 		switch (event.type) {
 			case "stream_event": {
@@ -438,16 +414,9 @@ export class ClaudeBackend implements AgentBackend {
 					if (block.type === "text" && event.type === "assistant" && block.text) {
 						turn.messageText.push(block.text);
 					} else if (block.type === "tool_use" && block.id && block.name && block.name !== APPROVAL_TOOL_NAME) {
-						turn.argsById.set(block.id, { name: block.name, input: block.input });
-						log.debug(`→ ${block.name} ${JSON.stringify(block.input)}`);
-						turn.opts.onTool?.({ phase: "start", id: block.id, toolName: block.name, label: label(block.name), args: block.input });
-					} else if (block.type === "tool_result" && block.tool_use_id && turn.argsById.has(block.tool_use_id)) {
-						const call = turn.argsById.get(block.tool_use_id)!;
-						const out = resultText(block);
-						const isError = block.is_error === true;
-						log.debug(`← ${call.name}${isError ? " (error)" : ""} ${out.slice(0, 300)}`);
-						turn.toolCalls.push({ name: call.name, isError });
-						turn.opts.onTool?.({ phase: "end", id: block.tool_use_id, toolName: call.name, label: label(call.name), args: call.input, isError, result: out });
+						turn.tools.start(block.id, block.name, block.input);
+					} else if (block.type === "tool_result" && block.tool_use_id) {
+						turn.tools.end(block.tool_use_id, resultText(block), block.is_error === true);
 					}
 				}
 				break;
@@ -457,7 +426,7 @@ export class ClaudeBackend implements AgentBackend {
 				if (event.is_error || event.subtype !== "success") {
 					const error =
 						event.subtype === "error_max_turns"
-							? `Stopped after ${this.host.config.agent.maxTurns} turns (agent.maxTurns)`
+							? maxTurnsError(this.host.config.agent)
 							: event.errors?.join("; ") || event.result || event.subtype || "claude reported an error";
 					turn.reply({ text: "", error });
 				} else {

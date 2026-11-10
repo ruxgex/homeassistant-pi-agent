@@ -212,6 +212,23 @@ describe("web panel", () => {
 		}
 	});
 
+	it("starts a new conversation in one request", async () => {
+		const h = await start();
+		const events = h.events();
+		try {
+			await events.waitFor((e) => e.type === "hello");
+			plan({ reply: "Hello." });
+			await h.post("/api/chat", { text: "hi" });
+			const res = await h.post("/api/conversation/new");
+			expect(res.status).toBe(200);
+			await events.waitFor((e) => e.type === "reset");
+			const types = events.list.map((e) => e.type).filter((t) => t === "reply" || t === "reset");
+			expect(types).toEqual(["reply", "reset"]);
+		} finally {
+			await h.close();
+		}
+	});
+
 	it("lets the panel approve a tool that needs confirmation", async () => {
 		const h = await start({ confirm: ["HassTurnOff"] });
 		const events = h.events();

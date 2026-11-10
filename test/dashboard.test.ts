@@ -84,6 +84,13 @@ describe("widgets", () => {
 		expect(normalizeWidget({ kind: "note", title: "Hi", props: { text: "x" } }, undefined, new Set(["hi"])).widget?.id).toBe("hi-2");
 	});
 
+	it("keeps garage doors, gates and doors off the cover widget", () => {
+		const covers = { get: (id: string) => ({ "cover.blind": { state: "open" }, "cover.garage": { state: "closed", device_class: "garage" } })[id] };
+		expect(normalizeWidget({ kind: "cover", entities: ["cover.blind"] }, covers).problems).toEqual([]);
+		expect(normalizeWidget({ kind: "cover", entities: ["cover.blind", "cover.garage"] }, covers).problems[0]).toMatch(/cover.garage: garage doors/);
+		expect(normalizeWidget({ kind: "entities", entities: ["cover.garage"] }, covers).problems).toEqual([]);
+	});
+
 	it("stores, updates in place, removes and persists", async () => {
 		const file = join(dir, "dash.json");
 		const store = new DashboardStore(file);

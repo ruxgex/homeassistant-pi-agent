@@ -1,7 +1,10 @@
 import { EventEmitter } from "node:events";
 import { ConfirmBroker } from "../agent/confirm.js";
-import type { AskResult, ConfirmRequest, HomeAgent, ToolEvent } from "../agent/home-agent.js";
+import { endsWithQuestion } from "../agent/prompt.js";
+import type { ToolEvent } from "../agent/backend.js";
+import type { AskResult, HomeAgent } from "../agent/home-agent.js";
 import type { Config } from "../config/schema.js";
+import type { ConfirmRequest, TurnSource, VoiceState } from "../protocol.js";
 import { createLogger } from "../util/log.js";
 import { defaultInputCommand, Microphone, Speaker } from "./audio/devices.js";
 import { chime, rms } from "./audio/wav.js";
@@ -9,16 +12,9 @@ import { describeAction, isAffirmative, phrases } from "./i18n.js";
 import { createStt, type SpeechToText } from "./stt.js";
 import { cleanForSpeech, createTts, type TextToSpeech } from "./tts.js";
 import { type EndReason, NoiseFloor, type Utterance, UtteranceRecorder } from "./vad.js";
-import { OpenWakeWord } from "./wakeword/openwakeword.js";
 import type { WakeWordDetector } from "./wakeword/types.js";
-import { WyomingWakeWord } from "./wakeword/wyoming.js";
 
 const log = createLogger("voice");
-
-export type VoiceState = "idle" | "listening" | "thinking" | "speaking";
-
-/** Where a request came from: the microphone (wake word / push-to-talk), typed text, or uploaded audio. */
-export type TurnSource = "voice" | "text" | "audio";
 
 export interface VoiceEvents {
 	state: [VoiceState];
@@ -38,23 +34,10 @@ export interface VoiceEvents {
 	error: [Error];
 }
 
+export const NO_STT = "Voice needs voice.stt in the config (openai, wyoming or homeassistant)";
+
 /** Thrown when an action needs the assistant to be idle. */
 export class BusyError extends Error {}
-
-export async function createWakeWordDetector(config: Config): Promise<WakeWordDetector> {
-	const ww = config.voice.wakeWord;
-	if (ww.engine === "wyoming") {
-		const w = ww.wyoming ?? { host: "127.0.0.1", port: 10400 };
-		return new WyomingWakeWord(w.host, w.port, w.names ?? ww.models.filter((m) => !m.includes("/")));
-	}
-	return OpenWakeWord.create({
-		modelDir: ww.modelDir,
-		models: ww.models,
-		threshold: ww.threshold,
-		patience: ww.patience,
-		cooldownSec: ww.cooldownSec,
-	});
-}
 
 export interface VoicePipelineDeps {
 	config: Config;
@@ -64,8 +47,6 @@ export interface VoicePipelineDeps {
 	tts?: TextToSpeech;
 	microphone?: Microphone;
 	speaker?: Speaker;
-	/** Lets confirmations be answered from outside (the web panel) as well as by voice. */
-	confirmations?: ConfirmBroker;
 }
 
 /**
@@ -79,6 +60,7 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 	readonly stt?: SpeechToText;
 	readonly tts: TextToSpeech;
 	readonly speaker: Speaker;
+	/** Tool confirmations, answerable from the web panel as well as by voice. */
 	readonly confirmations: ConfirmBroker;
 	/** Audio of the last recorded utterance (16 kHz mono), handy to check what the microphone heard. */
 	lastUtterance?: Int16Array;
@@ -112,9 +94,9 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 		this.tts = deps.tts ?? createTts(voice.tts, deps.config.language, deps.config.homeassistant);
 		this.mic = deps.microphone;
 		this.speaker = deps.speaker ?? new Speaker(voice.audio.outputCommand);
-		this.confirmations = deps.confirmations ?? new ConfirmBroker();
+		this.confirmations = new ConfirmBroker();
 		this.wake.onScores = (scores) => this.emit("scores", scores);
-		this.agent.confirm = (req) => this.confirmAction(req);
+		this.agent.setConfirmHandler((req) => this.confirmAction(req));
 	}
 
 	get currentState(): VoiceState {
@@ -150,7 +132,7 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 	}
 
 	start(): void {
-		if (!this.stt) throw new Error("Voice mode needs voice.stt in the config (openai, wyoming or homeassistant)");
+		if (!this.stt) throw new Error(NO_STT);
 		if (this.micStarted) return;
 		const audio = this.config.voice.audio;
 		this.mic ??= new Microphone(audio.inputCommand ?? defaultInputCommand(audio.device));
@@ -174,7 +156,7 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 		await this.wake.close();
 	}
 
-	/** Feed audio directly (used by tests and alternative audio sources). */
+	/** Feed audio directly, as tests do. */
 	enqueue(samples: Int16Array): void {
 		this.queue.push(samples);
 		if (!this.draining) void this.drain();
@@ -282,7 +264,6 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 		pending?.resolve({ audio: new Int16Array(0), reason: "no-speech", durationSec: 0 });
 	}
 
-	/** Record one utterance from the microphone. */
 	private listenOnce(): Promise<Utterance> {
 		return new Promise((resolve) => {
 			const listen = this.config.voice.listen;
@@ -335,7 +316,7 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 
 	/** Transcribe audio with the configured STT (16 kHz mono). */
 	async transcribe(audio: Int16Array): Promise<string> {
-		if (!this.stt) throw new Error("No speech-to-text configured (voice.stt)");
+		if (!this.stt) throw new Error(NO_STT);
 		return this.stt.transcribe(audio);
 	}
 
@@ -385,7 +366,7 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 
 				const result = await this.respond(text, "voice", true);
 				if (this.cancelled) break;
-				const wantsAnswer = this.config.voice.followUp && /[?？]\s*$/.test(result.text.trim());
+				const wantsAnswer = this.config.voice.followUp && endsWithQuestion(result.text);
 				if (!this.bargedIn && !wantsAnswer) break;
 				if (this.bargedIn) await this.play("wake");
 			}
@@ -424,7 +405,7 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 
 	/** Handle a recorded request (16 kHz mono), e.g. from the browser's microphone. */
 	async runAudio(audio: Int16Array, opts: { speak?: boolean } = {}): Promise<{ transcript: string; result?: AskResult }> {
-		if (!this.stt) throw new Error("No speech-to-text configured (voice.stt)");
+		if (!this.stt) throw new Error(NO_STT);
 		this.beginTurn("audio");
 		try {
 			this.lastUtterance = audio;
@@ -437,6 +418,21 @@ export class VoicePipeline extends EventEmitter<VoiceEvents> {
 		} finally {
 			this.endTurn();
 		}
+	}
+
+	/**
+	 * Synthesize a text without playing it, e.g. for the browser to play. `undefined` when the
+	 * engine plays on the device by itself, or makes no sound at all.
+	 */
+	async synthesize(text: string): Promise<Buffer | undefined> {
+		const chunks: Buffer[] = [];
+		const capture = new (class extends Speaker {
+			override async play(audio: Buffer): Promise<void> {
+				chunks.push(audio);
+			}
+		})();
+		await this.tts.speak(cleanForSpeech(text), capture);
+		return chunks.length ? Buffer.concat(chunks) : undefined;
 	}
 
 	/** Speak a text on the device (TTS test). Errors are thrown instead of only being logged. */

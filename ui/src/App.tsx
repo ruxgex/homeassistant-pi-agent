@@ -1,18 +1,22 @@
 import type { UIMessage } from "@tanstack/ai-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api, type SavedSummary } from "./api";
-import { newId, Chat, textOf } from "./chat/Chat";
+import type { SavedSummary } from "../../src/dashboard/types";
+import { ApiError, api } from "./api";
+import { Chat, newId, textOf } from "./chat/Chat";
+import { askChat, talkOrStop } from "./chat/commands";
 import { Gallery } from "./Gallery";
-import { connectLive, onCustom, useLive } from "./live";
+import { useHome } from "./home";
+import { connectLive, onVoiceTurn, useLive } from "./live";
 import { readPref, writePref } from "./prefs";
 import { ArmedButton, NameSheet } from "./SessionControls";
-import { THEMES, useTheme } from "./themes/store";
+import { themeName, useTheme } from "./themes/store";
 import { ThemedBackdrop } from "./themes/ThemedBackdrop";
 import { ThemePage } from "./themes/ThemePage";
-import { useCoarsePointer, useKeyboardInset } from "./touch";
 import type { Mood } from "./themes/types";
+import { toastError } from "./toast";
+import { useCoarsePointer, useKeyboardInset } from "./touch";
 import { Dashboard } from "./widgets/Dashboard";
-import { fmtNumber, WEATHER_WORDS } from "./widgets/format";
+import { fmtNumber, weatherWords } from "./widgets/format";
 
 function useHash(): string {
 	const [hash, setHash] = useState(location.hash);
@@ -68,7 +72,6 @@ export function App() {
 	const [auth, setAuth] = useState<"checking" | "ok" | "login">("checking");
 	const { chosen } = useTheme();
 	const picking = !chosen || hash === "#themes";
-	const demo = useLive((s) => s.demo);
 	useEffect(() => {
 		if (hash === "#components") return;
 		api
@@ -85,12 +88,11 @@ export function App() {
 	if (auth === "login") return <Login onDone={() => setAuth("ok")} />;
 	if (auth === "checking") return <ThemedBackdrop />;
 	if (picking) return <ThemePage firstRun={!chosen} />;
-	// Leaving the gallery or the picker: Home must never render the made-up home as if it were real.
-	if (demo) return <ThemedBackdrop />;
 	return <Home />;
 }
 
 function Home() {
+	const home = useHome();
 	const snapshot = useLive((s) => s.snapshot);
 	const connected = useLive((s) => s.connected);
 	const level = useLive((s) => s.level);
@@ -112,14 +114,11 @@ function Home() {
 		transcript.current = m;
 		setChatting(m.length > 0);
 	}, []);
-	const toast = (t: string) => window.dispatchEvent(new CustomEvent("casa:toast", { detail: t }));
 	useKeyboardInset();
 	// A spoken conversation isn't in the transcript, but it is a conversation.
 	useEffect(
 		() =>
-			onCustom((name, value) => {
-				if (name === "casa.transcript" || (name === "casa.request" && value?.source !== "text")) setChatting(true);
-			}),
+			onVoiceTurn({ heard: () => setChatting(true) }),
 		[],
 	);
 	useEffect(() => {
@@ -135,14 +134,7 @@ function Home() {
 		setRestored(undefined);
 		setThreadId(newId());
 		setExpanded(false);
-		// A fresh start: stop any turn still running, or it would rebuild the screen just wiped;
-		// then forget the Claude session and wipe the screen it built (widgets + title).
-		api
-			.cancel()
-			.catch(() => undefined) // 404 without voice
-			.then(() => api.reset())
-			.then(() => api.removeWidget().catch(() => undefined)) // 404 when web.dashboard is off
-			.catch((err) => toast((err as Error).message));
+		api.newConversation().catch((err) => toastError(err));
 	};
 	// For what's merely shown on the empty screen: a failure (saving can be switched off) isn't worth a toast.
 	const syncSaves = () =>
@@ -160,7 +152,7 @@ function Home() {
 			.saves()
 			.then(setSaves)
 			.catch((err) => {
-				toast((err as Error).message);
+				toastError(err);
 				setMenu("main");
 			});
 	const openSaves = () => {
@@ -175,13 +167,13 @@ function Home() {
 				setThreadId(newId());
 				setMenu(undefined);
 			})
-			.catch((err) => toast((err as Error).message));
+			.catch((err) => toastError(err));
 	};
 	const deleteSession = (s: SavedSummary) => {
 		api
 			.deleteSave(s.id)
 			.then(refreshSaves)
-			.catch((err) => toast((err as Error).message));
+			.catch((err) => toastError(err));
 	};
 	const dashboard = snapshot?.dashboard;
 	const widgets = dashboard?.widgets ?? [];
@@ -191,17 +183,16 @@ function Home() {
 	useEffect(() => {
 		if (nothingYet) void syncSaves();
 	}, [nothingYet]);
-	const mood = (snapshot?.voice.state ?? "idle") as Mood;
+	const mood: Mood = snapshot?.voice.state ?? "idle";
 	const ha = snapshot?.ha;
 	const ambient = useLive((s) => s.snapshot?.ambient ?? undefined);
-	const outside = ambient?.condition ? (WEATHER_WORDS[ambient.condition] ?? ambient.condition.replace(/[-_]/g, " ")) : undefined;
+	const outside = ambient?.condition ? weatherWords(ambient.condition) : undefined;
 
 	useEffect(() => {
 		document.title = dashboard?.title ? `${dashboard.title} · Casa` : "Casa";
 	}, [dashboard?.title]);
 
 	const status = !connected ? "offline" : ha?.configured && !ha.connected ? "degraded" : "ok";
-	const ask = (t: string) => window.dispatchEvent(new CustomEvent("casa:ask", { detail: t }));
 
 	return (
 		<div className={`app ${widgets.length ? "has-widgets" : "is-empty"}`}>
@@ -220,7 +211,7 @@ function Home() {
 					) : null}
 					{outside || ambient?.temperature !== undefined ? (
 						// The screen itself shows the weather; this says it in words, and asks for more on tap.
-						<button type="button" className="outside" title="Ask about the weather" onClick={() => ask("What's the weather like?")}>
+						<button type="button" className="outside" title="Ask about the weather" onClick={() => askChat("What's the weather like?")}>
 							{ambient?.temperature !== undefined ? (
 								<b>
 									{fmtNumber(ambient.temperature, 0)}
@@ -327,7 +318,7 @@ function Home() {
 								armedLabel="Clear every widget?"
 								onConfirm={() => {
 									setMenu(undefined);
-									void api.removeWidget();
+									void home.removeWidget();
 								}}
 							>
 								Clear the dashboard
@@ -335,7 +326,7 @@ function Home() {
 						) : null}
 						<hr />
 						<a role="menuitem" href="#themes" onClick={() => setMenu(undefined)}>
-							Theme <span className="check">{THEMES.find((t) => t.id === themeId)?.name ?? "Base"}</span>
+							Theme <span className="check">{themeName(themeId)}</span>
 						</a>
 						<a role="menuitem" href="#components" onClick={() => setMenu(undefined)}>
 							Component library
@@ -356,14 +347,14 @@ function Home() {
 					<Dashboard widgets={widgets} />
 				) : snapshot ? (
 					<div className={`empty${showRecent ? " has-saves" : ""}`}>
-						<button type="button" className="hero-talk" aria-label={mood === "idle" ? "Talk (device microphone)" : "Stop"} onClick={() => window.dispatchEvent(new Event("casa:talk"))}>
+						<button type="button" className="hero-talk" aria-label={mood === "idle" ? "Talk (device microphone)" : "Stop"} onClick={talkOrStop}>
 							<Presence className="hero-orb" mood={mood} level={level} />
 						</button>
 						<h2>{greeting()}.</h2>
 						<p>{mood === "listening" ? "Listening…" : `${touch ? "Tap" : "Click"} the orb to talk, or type below. Ask to see something, and it appears here.`}</p>
 						<div className="suggest">
 							{SUGGESTIONS.map((s) => (
-								<button key={s} type="button" onClick={() => ask(s)}>
+								<button key={s} type="button" onClick={() => askChat(s)}>
 									{s}
 								</button>
 							))}
@@ -394,29 +385,6 @@ function Home() {
 
 			<Chat key={threadId} threadId={threadId} speak={speak} expanded={expanded} onExpand={setExpanded} initialMessages={restored} onMessages={onMessages} />
 			{naming ? <NameSheet suggestions={naming} onSave={saveSession} onClose={() => setNaming(undefined)} /> : null}
-			<Toasts />
-		</div>
-	);
-}
-
-function Toasts() {
-	const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
-	useEffect(() => {
-		const on = (e: Event) => {
-			const id = Date.now() + Math.random();
-			setToasts((t) => [...t.slice(-2), { id, text: String((e as CustomEvent).detail) }]);
-			window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
-		};
-		window.addEventListener("casa:toast", on);
-		return () => window.removeEventListener("casa:toast", on);
-	}, []);
-	return (
-		<div className="toasts" aria-live="polite">
-			{toasts.map((t) => (
-				<div key={t.id} className="toast">
-					{t.text}
-				</div>
-			))}
 		</div>
 	);
 }

@@ -66,6 +66,11 @@ function recommended(): ThemeId {
 
 export const RECOMMENDED: ThemeId = recommended();
 
+/** The name people see; "Base" is what shows when a theme failed to load. */
+export function themeName(id: ThemeId | "base"): string {
+	return THEMES.find((t) => t.id === id)?.name ?? "Base";
+}
+
 interface ThemeState {
 	/** On screen; "base" only when a theme failed to load. */
 	id: ThemeId | "base";

@@ -3,6 +3,8 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Value } from "typebox/value";
 import { parse as parseYaml } from "yaml";
+import { HA_MCP_SERVER } from "../homeassistant/types.js";
+import { configuredTransport } from "../mcp/policy.js";
 import type { TSchema } from "typebox";
 import { type Config, ConfigSchema, type McpServerConfig, McpServerSchema, SttSchema, TtsSchema } from "./schema.js";
 
@@ -98,40 +100,39 @@ export function buildConfig(raw: unknown, baseDir = process.cwd()): Config {
 	}
 	const config = withDefaults;
 
-	// Resolve file paths relative to the config file, not the process cwd.
 	const rel = (p: string) => {
 		const expanded = expandHome(p);
 		return isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
 	};
 	config.agent.workDir = rel(config.agent.workDir);
 	config.agent.baseUrl = config.agent.baseUrl.replace(/\/+$/, "");
+	for (const engine of [config.voice.stt, config.voice.tts]) if (engine && "baseUrl" in engine) engine.baseUrl = engine.baseUrl.replace(/\/+$/, "");
 	if (config.agent.claudeMd !== false) config.agent.claudeMd = config.agent.claudeMd ? rel(config.agent.claudeMd) : BUNDLED_CLAUDE_MD;
 	config.voice.wakeWord.modelDir = rel(config.voice.wakeWord.modelDir);
 	config.voice.wakeWord.models = config.voice.wakeWord.models.map((m) => (/[/\\]|\.(onnx|tflite)$/.test(m) ? rel(m) : m));
 
-	// The `homeassistant` shortcut registers HA's built-in MCP server unless the user defined one.
 	const ha = config.homeassistant;
 	if (ha) {
 		ha.url = ha.url.replace(/\/+$/, "");
-		if (ha.mcp && !config.mcpServers.homeassistant) {
-			const server: McpServerConfig = {
-				enabled: true,
+		if (ha.mcp && !config.mcpServers[HA_MCP_SERVER]) {
+			const server = Value.Default(McpServerSchema, {
 				transport: "auto",
 				url: `${ha.url}${ha.mcpPath}`,
 				headers: { Authorization: `Bearer ${ha.token}` },
 				includePrompts: true,
-				timeoutSec: 30,
 				allow: ha.allow,
 				deny: ha.deny,
 				confirm: ha.confirm,
-			};
-			config.mcpServers = { homeassistant: server, ...config.mcpServers };
+			}) as McpServerConfig;
+			config.mcpServers = { [HA_MCP_SERVER]: server, ...config.mcpServers };
 		}
 	}
 
 	for (const [name, server] of Object.entries(config.mcpServers)) {
-		if (!server.url && !server.command) {
-			throw new ConfigError(`mcpServers.${name}: set either "url" (http/sse) or "command" (stdio)`);
+		const transport = configuredTransport(server);
+		if (transport === "stdio" ? !server.command : !server.url) {
+			const needs = transport === "stdio" ? '"command"' : transport === "auto" ? 'either "url" (http/sse) or "command" (stdio)' : '"url"';
+			throw new ConfigError(`mcpServers.${name}: transport "${transport}" needs ${needs}`);
 		}
 	}
 	return config;

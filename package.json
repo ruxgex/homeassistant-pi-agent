@@ -1,7 +1,29 @@
 {
   "name": "homeassistant-pi-agent",
   "version": "0.1.0",
-  "description": "Voice-enabled Home Assistant AI agent running on Claude Code (claude -p), with openWakeWord and MCP tools.",
+  "description": "Self-hosted voice agent for Home Assistant: wake word, speech, MCP tools with allow/deny/confirm policies and generative WebGL dashboards. Runs on Claude Code or any OpenAI-compatible model, local ones included (Ollama, LM Studio).",
+  "keywords": [
+    "home-assistant",
+    "voice-assistant",
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "ollama",
+    "local-llm",
+    "openwakeword",
+    "wyoming",
+    "raspberry-pi",
+    "dashboard",
+    "webgl"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RuggeroCapo/homeassistant-pi-agent.git"
+  },
+  "homepage": "https://github.com/RuggeroCapo/homeassistant-pi-agent#readme",
+  "bugs": {
+    "url": "https://github.com/RuggeroCapo/homeassistant-pi-agent/issues"
+  },
   "type": "module",
   "license": "MIT",
   "bin": {

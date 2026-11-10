@@ -6,11 +6,12 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { McpError, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServerConfig } from "../config/schema.js";
 import { createLogger } from "../util/log.js";
-import { claudeToolName, decideTool, type ToolDecision } from "./policy.js";
+import { VERSION } from "../util/version.js";
+import { claudeToolName, configuredTransport, decideTool, type ToolDecision } from "./policy.js";
 
 const log = createLogger("mcp");
 
-const CLIENT_INFO = { name: "casa", version: "0.2.0" };
+const CLIENT_INFO = { name: "casa", version: VERSION };
 
 /** One MCP tool as Claude Code sees it, with the policy decision for it. */
 export interface ToolInfo {
@@ -69,12 +70,6 @@ export class McpConnection {
 		return this.client !== undefined;
 	}
 
-	private transportKind(): "http" | "sse" | "stdio" | "auto" {
-		if (this.config.transport) return this.config.transport;
-		if (this.config.command) return "stdio";
-		return "auto";
-	}
-
 	private makeTransport(kind: "http" | "sse" | "stdio"): Transport {
 		if (kind === "stdio") {
 			if (!this.config.command) throw new Error(`MCP server ${this.name}: stdio transport needs "command"`);
@@ -95,7 +90,7 @@ export class McpConnection {
 	}
 
 	private async openClient(): Promise<Client> {
-		const kind = this.transportKind();
+		const kind = configuredTransport(this.config);
 		const attempts: ("http" | "sse" | "stdio")[] = kind === "auto" ? ["http", "sse"] : [kind];
 		let lastError: unknown;
 		for (const attempt of attempts) {

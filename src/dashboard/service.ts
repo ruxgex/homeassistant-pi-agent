@@ -34,7 +34,7 @@ export class DashboardService {
 
 	/** Connect to Home Assistant in the background (retries on its own). */
 	start(): void {
-		this.live?.start().catch(() => {});
+		void this.live?.start();
 	}
 
 	async close(): Promise<void> {

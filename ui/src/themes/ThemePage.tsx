@@ -1,12 +1,10 @@
 import { type CSSProperties, useEffect, useState } from "react";
-import { useDemoHome } from "../demo";
-import { useLive, type Widget } from "../live";
+import type { Widget } from "../../../src/dashboard/types";
+import { DemoHome, PREVIEW_WIDGETS } from "../demo";
+import { useHomeState } from "../home";
 import { Dashboard } from "../widgets/Dashboard";
-import { chooseTheme, endPreview, RECOMMENDED, showTheme, THEMES, type ThemeId, useTheme } from "./store";
+import { chooseTheme, endPreview, RECOMMENDED, showTheme, THEMES, type ThemeId, themeName as name, useTheme } from "./store";
 import { ThemedBackdrop } from "./ThemedBackdrop";
-
-/** The widgets to try a theme on: one of each kind that shows it off, not the whole library. */
-const PREVIEW = ["sofa", "coffee", "power", "thermostat", "music", "humidity", "blinds", "status"];
 
 /**
  * First run (and `#themes` from the menu): pick how Casa looks on this device. The whole screen
@@ -14,15 +12,20 @@ const PREVIEW = ["sofa", "coffee", "power", "thermostat", "music", "humidity", "
  * kept until it's confirmed.
  */
 export function ThemePage({ firstRun }: { firstRun: boolean }) {
+	return (
+		<DemoHome>
+			<Picker firstRun={firstRun} />
+		</DemoHome>
+	);
+}
+
+function Picker({ firstRun }: { firstRun: boolean }) {
 	const { chosen, pack } = useTheme();
 	const [selected, setSelected] = useState<ThemeId>(chosen ?? RECOMMENDED);
 	const [loading, setLoading] = useState<ThemeId>();
 	const [failed, setFailed] = useState<string>();
-	const snapshot = useLive((s) => s.snapshot);
-	useDemoHome();
+	const all = useHomeState((s) => s?.dashboard.widgets);
 	useEffect(() => endPreview, []);
-
-	const name = (id: ThemeId) => THEMES.find((t) => t.id === id)?.name ?? id;
 
 	const tryOn = (id: ThemeId) => {
 		const before = selected;
@@ -46,7 +49,7 @@ export function ThemePage({ firstRun }: { firstRun: boolean }) {
 		});
 	};
 
-	const widgets: Widget[] = PREVIEW.flatMap((id) => snapshot?.dashboard.widgets.find((w) => w.id === id) ?? []);
+	const widgets: Widget[] = PREVIEW_WIDGETS.flatMap((id) => all?.find((w) => w.id === id) ?? []);
 	const { Presence } = pack;
 
 	return (
@@ -89,7 +92,7 @@ export function ThemePage({ firstRun }: { firstRun: boolean }) {
 						{failed}
 					</p>
 				) : null}
-				{widgets.length ? <Dashboard widgets={widgets} demo onRemove={() => {}} /> : null}
+				{widgets.length ? <Dashboard widgets={widgets} editable={false} /> : null}
 			</main>
 			<div className="dock theme-dock">
 				<div className="theme-confirm">

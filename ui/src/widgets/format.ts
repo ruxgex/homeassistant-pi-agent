@@ -1,9 +1,7 @@
-import type { EntityState } from "../live";
-
-export const UNAVAILABLE = new Set(["unavailable", "unknown"]);
+import { type EntityState, NO_VALUE_STATES } from "../../../src/homeassistant/types";
 
 export function num(s: EntityState | undefined): number | undefined {
-	if (!s || UNAVAILABLE.has(s.state)) return undefined;
+	if (!s || NO_VALUE_STATES.has(s.state)) return undefined;
 	const n = Number(s.state);
 	return Number.isFinite(n) ? n : undefined;
 }
@@ -32,6 +30,9 @@ export const WEATHER_WORDS: Record<string, string> = {
 	"windy-variant": "Windy",
 	exceptional: "Exceptional",
 };
+
+/** A Home Assistant weather condition in words, also one this app doesn't know. */
+export const weatherWords = (condition: string) => WEATHER_WORDS[condition] ?? condition.replace(/[-_]/g, " ");
 
 const STATE_WORDS: Record<string, string> = {
 	on: "On",
@@ -62,21 +63,6 @@ const STATE_WORDS: Record<string, string> = {
 	triggered: "Triggered",
 	cleaning: "Cleaning",
 	docked: "Docked",
-	sunny: "Sunny",
-	"clear-night": "Clear night",
-	partlycloudy: "Partly cloudy",
-	cloudy: "Cloudy",
-	fog: "Fog",
-	rainy: "Rain",
-	pouring: "Pouring rain",
-	"lightning-rainy": "Thunderstorm",
-	lightning: "Lightning",
-	snowy: "Snow",
-	"snowy-rainy": "Sleet",
-	hail: "Hail",
-	windy: "Windy",
-	"windy-variant": "Windy",
-	exceptional: "Exceptional",
 };
 
 /** A short human state: "21.5 °C", "On", "Open". */

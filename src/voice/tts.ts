@@ -1,14 +1,17 @@
 import { spawn } from "node:child_process";
 import type { HomeAssistantConfig, TtsConfig } from "../config/schema.js";
 import { openAiApiKey } from "../util/api-key.js";
+import { ensureOk } from "../util/http.js";
 import type { Speaker } from "./audio/devices.js";
 import { encodeWav } from "./audio/wav.js";
-import { HomeAssistantLanguage, primaryLanguage } from "./stt.js";
+import { HomeAssistantLanguage, primaryLanguage } from "./language.js";
 import { WyomingClient } from "./wyoming/client.js";
 
 /** Speaks text. Implementations either synthesize audio for the speaker or drive their own output. */
 export interface TextToSpeech {
 	speak(text: string, speaker: Speaker, signal?: AbortSignal): Promise<void>;
+	/** Makes the sound itself on the device instead of handing audio to the speaker. */
+	readonly playsItself?: boolean;
 }
 
 /** Make text friendlier for speech engines: drop markdown, URLs and emoji. */
@@ -27,8 +30,7 @@ export function cleanForSpeech(text: string): string {
 }
 
 async function fetchAudio(url: string, init: RequestInit, what: string): Promise<Buffer> {
-	const res = await fetch(url, init);
-	if (!res.ok) throw new Error(`${what} failed: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
+	const res = await ensureOk(await fetch(url, init), what);
 	return Buffer.from(await res.arrayBuffer());
 }
 
@@ -39,7 +41,7 @@ export class OpenAiTts implements TextToSpeech {
 	async speak(text: string, speaker: Speaker, signal?: AbortSignal): Promise<void> {
 		const apiKey = openAiApiKey(this.cfg.baseUrl, this.cfg.apiKey);
 		const audio = await fetchAudio(
-			`${this.cfg.baseUrl.replace(/\/+$/, "")}/audio/speech`,
+			`${this.cfg.baseUrl}/audio/speech`,
 			{
 				method: "POST",
 				headers: { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
@@ -112,8 +114,7 @@ export class HomeAssistantTts implements TextToSpeech {
 				signal,
 			}),
 		);
-		if (!res.ok) throw new Error(`Home Assistant TTS failed: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
-		const { url, path } = (await res.json()) as { url?: string; path?: string };
+		const { url, path } = (await (await ensureOk(res, "Home Assistant TTS")).json()) as { url?: string; path?: string };
 		// Prefer the relative path: HA's advertised URL may be an external address we can't reach.
 		const target = path ? `${this.ha.url}${path}` : url;
 		if (!target) throw new Error("Home Assistant TTS returned no URL");
@@ -126,6 +127,8 @@ export class HomeAssistantTts implements TextToSpeech {
  * The text is also written to stdin for engines that read it there (piper).
  */
 export class CommandTts implements TextToSpeech {
+	readonly playsItself = true;
+
 	constructor(
 		private readonly command: string[],
 		private readonly language: string,

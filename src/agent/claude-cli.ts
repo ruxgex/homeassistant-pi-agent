@@ -1,5 +1,5 @@
 import type { AgentConfig, McpServerConfig } from "../config/schema.js";
-import { claudeToolName, sanitizeName } from "../mcp/policy.js";
+import { claudeToolName, configuredTransport, sanitizeName } from "../mcp/policy.js";
 
 /** Name of the local MCP server Casa runs to answer Claude Code's permission prompts. */
 export const APPROVAL_SERVER = "casa_approval";
@@ -12,28 +12,25 @@ type ClaudeMcpServer =
 
 /**
  * Translate Casa's `mcpServers` into a Claude Code `--mcp-config` document.
- * `transports` holds the transport Casa found working for servers configured as `auto`.
+ * `transports` holds the transport Casa found working for servers configured as `auto`; `local`
+ * are the servers Casa runs itself.
  */
 export function buildMcpConfig(
 	servers: Record<string, McpServerConfig>,
 	transports: Record<string, "http" | "sse" | "stdio"> = {},
-	approval?: { url: string; token: string },
 	local: { name: string; url: string; token: string }[] = [],
 ): { mcpServers: Record<string, ClaudeMcpServer> } {
 	const out: Record<string, ClaudeMcpServer> = {};
 	for (const [name, cfg] of Object.entries(servers)) {
 		if (!cfg.enabled) continue;
-		let kind = cfg.transport && cfg.transport !== "auto" ? cfg.transport : cfg.command ? "stdio" : (transports[name] ?? "http");
-		if (kind === "stdio" && !cfg.command) kind = "http";
+		const configured = configuredTransport(cfg);
+		const kind = configured === "auto" ? (transports[name] ?? "http") : configured;
 		out[sanitizeName(name)] =
 			kind === "stdio"
 				? { type: "stdio", command: cfg.command!, args: cfg.args ?? [], ...(cfg.env ? { env: cfg.env } : {}) }
 				: { type: kind, url: cfg.url!, ...(cfg.headers ? { headers: cfg.headers } : {}) };
 	}
 	for (const l of local) out[l.name] = { type: "http", url: l.url, headers: { Authorization: `Bearer ${l.token}` } };
-	if (approval) {
-		out[APPROVAL_SERVER] = { type: "http", url: approval.url, headers: { Authorization: `Bearer ${approval.token}` } };
-	}
 	return { mcpServers: out };
 }
 

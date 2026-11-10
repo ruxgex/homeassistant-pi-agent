@@ -803,7 +803,6 @@ function updateLevelMark() {
 	mark.title = `voice.listen.minEnergy = ${min}`;
 }
 
-// wake word score bars
 const scorePeaks = {};
 function renderScoresSkeleton() {
 	for (const id of ["scores", "scores2"]) {
@@ -832,7 +831,6 @@ function setScores(scores) {
 	}
 }
 
-// last device recording
 function loadUtterance(u) {
 	const audio = $("uttAudio");
 	audio.src = `/api/voice/last-utterance.wav?t=${Date.now()}`;

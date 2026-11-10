@@ -1,8 +1,10 @@
 /** A made-up home for the screens that show widgets without a server: the component library and the theme picker. */
-import { useEffect } from "react";
-import { haDuration, timerProgress } from "./widgets/format";
-import type { CalendarEvent, TodoItem } from "./api";
-import { type EntityState, endDemo, getLiveEntity as liveEntity, type LiveSnapshot, setDemoEntity, setDemoSnapshot, type Widget } from "./live";
+import { type ReactNode, useEffect } from "react";
+import type { Widget } from "../../src/dashboard/types";
+import type { CalendarEvent, EntityState, HistoryPoint, TodoItem } from "../../src/homeassistant/types";
+import type { LiveSnapshot } from "../../src/protocol";
+import { type Home, HomeProvider } from "./home";
+import { haDuration, num, taskId, timerProgress } from "./widgets/format";
 
 const HOUR = 3600_000;
 const iso = () => new Date().toISOString();
@@ -56,14 +58,14 @@ const dateOnly = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 /** Later today, however late the gallery is opened. */
 const soon = (hours: number) => new Date(Date.now() + hours * HOUR);
 
-export const demoEvents = (): CalendarEvent[] => [
+const demoEvents = (): CalendarEvent[] => [
 	{ calendar: "calendar.family", summary: "Heating service", start: soon(1).toISOString(), end: soon(2).toISOString(), location: "Boiler room" },
 	{ calendar: "calendar.family", summary: "Bins out", start: dateOnly(at(1, 0)), end: dateOnly(at(2, 0)) },
 	{ calendar: "calendar.family", summary: "Dinner with Sam", start: at(1, 19, 30).toISOString(), end: at(1, 22).toISOString() },
 	{ calendar: "calendar.family", summary: "Swimming lesson", start: at(3, 16).toISOString(), end: at(3, 17).toISOString(), location: "Town pool" },
 ];
 
-export const demoTasks = (): TodoItem[] => [
+const demoTasks = (): TodoItem[] => [
 	{ uid: "1", summary: "Oat milk", status: "needs_action" },
 	{ uid: "2", summary: "Descale the coffee machine", status: "needs_action", due: dateOnly(at(-1, 0)) },
 	{ uid: "3", summary: "Replace hall bulb", status: "needs_action", due: dateOnly(at(2, 0)) },
@@ -73,7 +75,7 @@ export const demoTasks = (): TodoItem[] => [
 /** A car charging over the next 12 hours, in two ways, after the morning's real readings. */
 const planned = (hours: number[], values: number[]): [number, number][] => hours.map((h, i) => [Date.now() + h * HOUR, values[i]]);
 
-const WIDGETS: Widget[] = [
+const widgets = (): Widget[] => [
 	{ id: "weather", kind: "weather", entities: ["weather.home"], size: "m", props: {} },
 	{ id: "sofa", kind: "light", title: "Sofa lamp", entities: ["light.sofa"], size: "s", props: {} },
 	{ id: "humidity", kind: "gauge", entities: ["sensor.humidity"], size: "s", props: {} },
@@ -139,48 +141,122 @@ const WIDGETS: Widget[] = [
 	},
 ];
 
-const SNAPSHOT: LiveSnapshot = {
-	dashboard: { title: "Component library", subtitle: "Every widget kind on demo data", widgets: WIDGETS, updatedAt: Date.now() },
+/** The widgets to try a theme on: one of each kind that shows it off, not the whole library. */
+export const PREVIEW_WIDGETS = ["sofa", "coffee", "power", "thermostat", "music", "humidity", "blinds", "status"];
+
+const initialSnapshot = (): LiveSnapshot => ({
+	dashboard: { title: "Component library", subtitle: "Every widget kind on demo data", widgets: widgets(), updatedAt: Date.now() },
 	entities: Object.fromEntries(ENTITIES.map((x) => [x.entity_id, x])),
 	voice: { state: "idle", muted: false },
 	confirmations: [],
 	ha: { configured: true, connected: true },
 	ambient: { condition: "rainy", temperature: 11.4, temperatureUnit: "°C", humidity: 82, windSpeed: 14, windSpeedUnit: "km/h" },
+});
+
+// Built on first use and dropped on unmount, so each mount starts from fresh timestamps.
+let snapshot: LiveSnapshot | undefined;
+let tasks: TodoItem[] | undefined;
+const live = () => (snapshot ??= initialSnapshot());
+const todos = () => (tasks ??= demoTasks());
+const listeners = new Set<() => void>();
+
+function publish(next: LiveSnapshot) {
+	snapshot = next;
+	for (const l of listeners) l();
+}
+
+/** Change one entity of the made-up home. */
+export function setDemoEntity(id: string, patch: Partial<EntityState>): void {
+	const current = live().entities[id];
+	if (!current) return;
+	publish({ ...live(), entities: { ...live().entities, [id]: { ...current, ...patch, last_changed: new Date().toISOString() } } });
+}
+
+function setWidgets(widgets: Widget[]) {
+	publish({ ...live(), dashboard: { ...live().dashboard, widgets, updatedAt: Date.now() } });
+}
+
+/** A plausible day of history ending at the entity's value now. */
+function demoSeries(id: string): HistoryPoint[] {
+	const end = num(live().entities[id]) ?? 20;
+	let seed = [...id].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+	const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+	const scale = Math.max(Math.abs(end) * 0.12, 0.5);
+	const walk: number[] = [];
+	let v = 0;
+	let drift = 0;
+	for (let i = 0; i < 48; i++) {
+		drift = drift * 0.8 + (rnd() - 0.5) * 0.25;
+		walk.push((v += drift + Math.sin(i / 7 + seed) * 0.25));
+	}
+	const last = walk[walk.length - 1];
+	return walk.map((w, i) => ({ t: Date.now() - (48 - i) * 1800_000, v: end + (w - last) * scale }));
+}
+
+/** Taps act on the made-up home as Home Assistant would. */
+function service(entity: string, service: string, data: Record<string, any>): void {
+	if (entity.startsWith("todo.")) {
+		if (service === "add_item") tasks = [...todos(), { uid: String(Date.now()), summary: String(data.item), status: "needs_action" }];
+		if (service === "update_item") tasks = todos().map((t) => (taskId(t) === data.item ? { ...t, status: String(data.status) } : t));
+		return;
+	}
+	const cur = live().entities[entity];
+	if (!cur) return;
+	const a = cur.attributes;
+	if (service === "toggle") setDemoEntity(entity, { state: cur.state === "on" ? "off" : "on" });
+	else if (service === "turn_on") setDemoEntity(entity, { state: "on", attributes: { ...a, ...(data.brightness_pct ? { brightness: Math.round(data.brightness_pct * 2.55) } : {}) } });
+	else if (service === "turn_off") setDemoEntity(entity, { state: "off" });
+	else if (service === "set_temperature") setDemoEntity(entity, { attributes: { ...a, temperature: data.temperature } });
+	else if (service === "set_cover_position") setDemoEntity(entity, { attributes: { ...a, current_position: data.position } });
+	else if (service === "open_cover" || service === "close_cover") setDemoEntity(entity, { state: service === "open_cover" ? "open" : "closed", attributes: { ...a, current_position: service === "open_cover" ? 100 : 0 } });
+	else if (entity.startsWith("timer.") && service === "start") setDemoEntity(entity, { state: "active", attributes: { ...a, finishes_at: new Date(Date.now() + timerProgress(cur, Date.now()).left).toISOString() } });
+	else if (entity.startsWith("timer.") && service === "pause") setDemoEntity(entity, { state: "paused", attributes: { ...a, remaining: haDuration(timerProgress(cur, Date.now()).left) } });
+	else if (entity.startsWith("timer.") && service === "cancel") setDemoEntity(entity, { state: "idle" });
+	else if (service === "media_play_pause") setDemoEntity(entity, { state: cur.state === "playing" ? "paused" : "playing" });
+}
+
+const demoHome: Home = {
+	subscribe: (cb) => {
+		listeners.add(cb);
+		return () => void listeners.delete(cb);
+	},
+	snapshot: live,
+	service: async (entity, name, data = {}) => {
+		service(entity, name, data);
+		return true;
+	},
+	history: async (entities) => Object.fromEntries(entities.map((id) => [id, demoSeries(id)])),
+	calendar: async () => ({ events: demoEvents(), truncated: false }),
+	todo: async () => todos(),
+	removeWidget: async (id) => {
+		setWidgets(id ? live().dashboard.widgets.filter((w) => w.id !== id) : []);
+		return true;
+	},
+	layoutWidget: async (id, { index, size }) => {
+		const widgets = live().dashboard.widgets.map((w) => (w.id === id && size ? { ...w, size } : w));
+		const from = widgets.findIndex((w) => w.id === id);
+		if (index !== undefined && from >= 0) widgets.splice(index, 0, ...widgets.splice(from, 1));
+		setWidgets(widgets);
+		return true;
+	},
 };
 
-/** While mounted, the screen shows the made-up home: values keep changing and taps act on it. */
-export function useDemoHome(): void {
+/** While mounted, what's inside shows the made-up home: values keep changing and taps act on it. */
+export function DemoHome({ children }: { children: ReactNode }) {
 	useEffect(() => {
-		setDemoSnapshot(SNAPSHOT);
 		let n = 0;
 		const timer = window.setInterval(() => {
 			n++;
-			const ents = SNAPSHOT.entities;
 			setDemoEntity("sensor.power", { state: String(Math.round(900 + Math.random() * 900)) });
 			setDemoEntity("sensor.humidity", { state: String(Math.round(40 + 20 * (0.5 + 0.5 * Math.sin(n / 3)))) });
-			setDemoEntity("climate.living", { attributes: { ...ents["climate.living"].attributes, current_temperature: 21.6 + Math.sin(n / 4) * 0.6 } });
+			const climate = live().entities["climate.living"];
+			setDemoEntity("climate.living", { attributes: { ...climate.attributes, current_temperature: 21.6 + Math.sin(n / 4) * 0.6 } });
 		}, 2500);
-		const onService = (ev: Event) => {
-			const { entity, service, data } = (ev as CustomEvent).detail as { entity: string; service: string; data: Record<string, any> };
-			const cur = SNAPSHOT.entities[entity] && liveEntity(entity);
-			if (!cur) return;
-			const a = cur.attributes;
-			if (service === "toggle") setDemoEntity(entity, { state: cur.state === "on" ? "off" : "on" });
-			else if (service === "turn_on") setDemoEntity(entity, { state: "on", attributes: { ...a, ...(data.brightness_pct ? { brightness: Math.round(data.brightness_pct * 2.55) } : {}) } });
-			else if (service === "turn_off") setDemoEntity(entity, { state: "off" });
-			else if (service === "set_temperature") setDemoEntity(entity, { attributes: { ...a, temperature: data.temperature } });
-			else if (service === "set_cover_position") setDemoEntity(entity, { attributes: { ...a, current_position: data.position } });
-			else if (service === "open_cover" || service === "close_cover") setDemoEntity(entity, { state: service === "open_cover" ? "open" : "closed", attributes: { ...a, current_position: service === "open_cover" ? 100 : 0 } });
-			else if (entity.startsWith("timer.") && service === "start") setDemoEntity(entity, { state: "active", attributes: { ...a, finishes_at: new Date(Date.now() + timerProgress(cur, Date.now()).left).toISOString() } });
-			else if (entity.startsWith("timer.") && service === "pause") setDemoEntity(entity, { state: "paused", attributes: { ...a, remaining: haDuration(timerProgress(cur, Date.now()).left) } });
-			else if (entity.startsWith("timer.") && service === "cancel") setDemoEntity(entity, { state: "idle" });
-			else if (service === "media_play_pause") setDemoEntity(entity, { state: cur.state === "playing" ? "paused" : "playing" });
-		};
-		window.addEventListener("casa:demo-service", onService);
 		return () => {
 			clearInterval(timer);
-			window.removeEventListener("casa:demo-service", onService);
-			endDemo();
+			snapshot = undefined;
+			tasks = undefined;
 		};
 	}, []);
+	return <HomeProvider value={demoHome}>{children}</HomeProvider>;
 }

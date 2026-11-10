@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { REDUCED_MOTION } from "./gl/engine";
 
 const INTERACTIVE = "a,button,[role=button],summary,select,label,[data-cursor=hover]";
 const TEXT = "input,textarea,[contenteditable=true]";
@@ -10,7 +11,7 @@ export function Cursor() {
 
 	useEffect(() => {
 		if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-		const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		const reduce = REDUCED_MOTION;
 		const root = document.documentElement;
 		root.classList.add("has-cursor");
 

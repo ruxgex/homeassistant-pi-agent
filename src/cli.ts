@@ -2,16 +2,18 @@
 import { createInterface, type Interface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { checkClaude } from "./agent/claude-backend.js";
-import { type ConfirmRequest, HomeAgent } from "./agent/home-agent.js";
+import { HomeAgent } from "./agent/home-agent.js";
 import { ConfigError, loadConfig } from "./config/load.js";
+import type { ConfirmRequest } from "./protocol.js";
 import type { Config } from "./config/schema.js";
 import { DashboardService } from "./dashboard/service.js";
 import { McpManager } from "./mcp/manager.js";
 import { createLogger, type LogLevel, setLogLevel } from "./util/log.js";
 import { defaultInputCommand, Microphone } from "./voice/audio/devices.js";
 import { downloadWakeModels } from "./voice/models.js";
-import { createWakeWordDetector, VoicePipeline } from "./voice/pipeline.js";
-import { OpenWakeWord, OWW_FRAME_SAMPLES } from "./voice/wakeword/openwakeword.js";
+import { NO_STT, VoicePipeline } from "./voice/pipeline.js";
+import { createWakeWordDetector } from "./voice/wakeword/detector.js";
+import { OpenWakeWord } from "./voice/wakeword/openwakeword.js";
 import { ManualWakeWord, type WakeWordDetector } from "./voice/wakeword/types.js";
 import { WebPanel } from "./web/server.js";
 
@@ -179,14 +181,17 @@ async function runAsk(config: Config, request: string, autoYes: boolean): Promis
  */
 async function runAssistant(config: Config, opts: { voice: boolean; web: boolean }): Promise<void> {
 	const ww = config.voice.wakeWord;
+	/** Without the panel a broken part is fatal; with it, it's reported and the rest keeps running. */
+	const tolerate = (err: unknown, message: string, level: "warn" | "error" = "error") => {
+		if (!opts.web) throw err;
+		log[level](message);
+	};
 	let voice = opts.voice;
 	if (voice && !config.voice.stt) {
-		if (!opts.web) throw new ConfigError("Voice mode needs voice.stt in the config (openai, wyoming or homeassistant)");
-		log.warn("voice.stt is not configured: the microphone stays off. Use the panel to chat and test text-to-speech.");
+		tolerate(new ConfigError(NO_STT), "voice.stt is not configured: the microphone stays off. Use the panel to chat and test text-to-speech.", "warn");
 		voice = false;
 	}
 	if (voice && ww.engine === "openwakeword") {
-		// Fetch the feature extractors and stock wake words on first run; custom models must be provided.
 		await downloadWakeModels(ww.modelDir, ww.models, (m) => log.debug(m)).catch((err) => log.warn(`Could not download wake word models: ${(err as Error).message}`));
 	}
 	const mcp = await connectMcp(config);
@@ -203,8 +208,7 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 		try {
 			wake = await createWakeWordDetector(config);
 		} catch (err) {
-			if (!opts.web) throw err;
-			log.error(`Wake word unavailable: ${(err as Error).message}. Use push-to-talk in the web panel.`);
+			tolerate(err, `Wake word unavailable: ${(err as Error).message}. Use push-to-talk in the web panel.`);
 		}
 	}
 	const pipeline = new VoicePipeline({ config, agent, wake });
@@ -219,8 +223,7 @@ async function runAssistant(config: Config, opts: { voice: boolean; web: boolean
 		try {
 			pipeline.start();
 		} catch (err) {
-			if (!opts.web) throw err;
-			log.error(`Microphone unavailable: ${(err as Error).message}`);
+			tolerate(err, `Microphone unavailable: ${(err as Error).message}`);
 		}
 	}
 
@@ -258,25 +261,18 @@ async function runTools(config: Config): Promise<void> {
 
 async function runWakeTest(config: Config): Promise<void> {
 	const ww = config.voice.wakeWord;
-	const oww = await OpenWakeWord.create({ modelDir: ww.modelDir, models: ww.models, threshold: ww.threshold, patience: 1, cooldownSec: 0 });
+	// Scores only: a threshold no score reaches means it never stops to handle a detection.
+	const oww = await OpenWakeWord.create({ modelDir: ww.modelDir, models: ww.models, threshold: Number.POSITIVE_INFINITY, patience: 1, cooldownSec: 0 });
+	oww.onScores = (scores) => {
+		for (const [name, score] of Object.entries(scores)) {
+			if (score >= 0.1) console.log(`${new Date().toISOString().slice(11, 22)} ${name.padEnd(16)} ${score.toFixed(3)} ${score >= ww.threshold ? "← DETECTED" : ""}`);
+		}
+	};
 	const mic = new Microphone(config.voice.audio.inputCommand ?? defaultInputCommand(config.voice.audio.device));
-	let pending = new Int16Array(0);
 	let busy = Promise.resolve();
 	console.log(`Say "${oww.names.join('" or "')}". Scores above 0.10 are printed; threshold is ${ww.threshold}. Ctrl+C to stop.`);
 	mic.on("audio", (samples) => {
-		busy = busy.then(async () => {
-			const all = new Int16Array(pending.length + samples.length);
-			all.set(pending);
-			all.set(samples, pending.length);
-			let o = 0;
-			for (; o + OWW_FRAME_SAMPLES <= all.length; o += OWW_FRAME_SAMPLES) {
-				const scores = await oww.scoreFrame(all.subarray(o, o + OWW_FRAME_SAMPLES));
-				for (const [name, score] of Object.entries(scores)) {
-					if (score >= 0.1) console.log(`${new Date().toISOString().slice(11, 22)} ${name.padEnd(16)} ${score.toFixed(3)} ${score >= ww.threshold ? "← DETECTED" : ""}`);
-				}
-			}
-			pending = all.slice(o);
-		});
+		busy = busy.then(async () => void (await oww.process(samples)));
 	});
 	mic.on("error", (err) => {
 		console.error(err.message);

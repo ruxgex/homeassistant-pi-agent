@@ -5,6 +5,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { createLogger } from "../util/log.js";
+import { VERSION } from "../util/version.js";
 
 const log = createLogger("mcp-local");
 
@@ -32,12 +33,7 @@ export class LocalMcpServer {
 	constructor(
 		readonly name: string,
 		private readonly tools: LocalTool[],
-		private readonly version = "1.0.0",
 	) {}
-
-	get toolNames(): string[] {
-		return this.tools.map((t) => t.name);
-	}
 
 	/** The tools themselves, for a backend that calls them in-process instead of over MCP. */
 	get definitions(): readonly LocalTool[] {
@@ -45,7 +41,7 @@ export class LocalMcpServer {
 	}
 
 	private makeServer(): Server {
-		const server = new Server({ name: this.name, version: this.version }, { capabilities: { tools: {} } });
+		const server = new Server({ name: this.name, version: VERSION }, { capabilities: { tools: {} } });
 		server.setRequestHandler(ListToolsRequestSchema, async () => ({
 			tools: this.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema as { type: "object" } })),
 		}));
@@ -83,7 +79,6 @@ export class LocalMcpServer {
 				res.writeHead(400).end();
 				return;
 			}
-			// Stateless: a fresh server and transport per request.
 			const server = this.makeServer();
 			const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
 			res.on("close", () => {
