@@ -134,14 +134,7 @@ function Home() {
 		setRestored(undefined);
 		setThreadId(newId());
 		setExpanded(false);
-		// A fresh start: stop any turn still running, or it would rebuild the screen just wiped;
-		// then forget the Claude session and wipe the screen it built (widgets + title).
-		api
-			.cancel()
-			.catch(() => undefined) // 404 without voice
-			.then(() => api.reset())
-			.then(() => api.removeWidget().catch(() => undefined)) // 404 when web.dashboard is off
-			.catch((err) => toastError(err));
+		api.newConversation().catch((err) => toastError(err));
 	};
 	// For what's merely shown on the empty screen: a failure (saving can be switched off) isn't worth a toast.
 	const syncSaves = () =>

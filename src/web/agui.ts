@@ -62,6 +62,11 @@ export class AguiRunner {
 		private readonly resetConversation: () => void,
 	) {}
 
+	/** The conversation was reset elsewhere: the next thread starts on it without resetting again. */
+	forgetThread(): void {
+		this.threadId = undefined;
+	}
+
 	async run(input: Partial<RunAgentInput>, req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const threadId = typeof input.threadId === "string" && input.threadId ? input.threadId : randomUUID();
 		const runId = typeof input.runId === "string" && input.runId ? input.runId : randomUUID();

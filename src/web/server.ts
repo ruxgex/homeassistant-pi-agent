@@ -245,6 +245,7 @@ export class WebPanel {
 	/** Forget the conversation: the agent's and the transcripts the screens show. */
 	private resetConversation(): void {
 		this.agent.reset();
+		this.agui.forgetThread();
 		this.hub.publish("reset", {});
 	}
 
@@ -447,6 +448,12 @@ export class WebPanel {
 				this.resetConversation();
 				log.info("Conversation reset from the panel");
 				return this.json(res, 200, { ok: true });
+			case "POST /api/conversation/new":
+				// Stop the running turn first, or it would rebuild the screen about to be wiped.
+				p.cancel();
+				this.resetConversation();
+				this.dashboard?.store.clear();
+				return this.json(res, 200, { ok: true });
 			case "POST /api/agent/model": {
 				const { model } = await this.readJson(req);
 				if (typeof model !== "string" || !/^[\w.:\/\[\]-]+$/.test(model.trim())) {
@@ -461,7 +468,7 @@ export class WebPanel {
 				// and picks up changes when its next process starts, so start a new conversation.
 				await this.mcp.closeAll();
 				const status = await this.mcp.connectAll();
-				this.agent.reset();
+				this.resetConversation();
 				log.info(`MCP reconnected: ${status.map((s) => `${s.name} ${s.error ? "✗" : `${s.tools} tools`}`).join(", ")}`);
 				return this.json(res, 200, this.toolsInfo());
 			}

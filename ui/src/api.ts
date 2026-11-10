@@ -47,5 +47,6 @@ export const api = {
 	save: (name: string, messages: readonly unknown[]) => postJson("/api/saves", { name, messages }),
 	loadSave: (id: string) => postJson<{ name: string; messages: unknown[] }>("/api/saves/load", { id }),
 	deleteSave: (id: string) => postJson("/api/saves/delete", { id }),
-	reset: () => postJson("/api/agent/reset"),
+	/** Stop what's running, forget the conversation and clear the dashboard. */
+	newConversation: () => postJson("/api/conversation/new"),
 };
