@@ -1,5 +1,5 @@
 import { type Static, Type } from "typebox";
-import { NO_VALUE_STATES } from "../homeassistant/types.js";
+import { NO_VALUE_STATES, PROTECTED_COVER_CLASSES } from "../homeassistant/types.js";
 import { CALENDAR_DAYS, PLOT_SERIES_KINDS, type PlotSeries, type PlotSeriesKind, WIDGET_SIZES, type Widget, type WidgetKind, type WidgetSize } from "./types.js";
 
 interface KindSpec {
@@ -35,6 +35,12 @@ export const WIDGET_KINDS: Record<WidgetKind, KindSpec> = {
 		domains: ["cover"],
 		max: 4,
 		size: "s",
+		props: (props, ids, entities, problems) => {
+			for (const id of ids) {
+				if (PROTECTED_COVER_CLASSES.has(entities?.get(id)?.device_class ?? "")) problems.push(`${id}: garage doors, gates and doors can't be operated from the dashboard; show them in an entities widget`);
+			}
+			return props;
+		},
 		about: "Blinds and shutters at their position; drag to move.",
 	},
 	entities: { domains: [], max: 12, size: "m", about: "A compact list of any entities and their states." },
